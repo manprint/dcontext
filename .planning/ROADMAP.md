@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Scaffold, Registry & List** - Plugin installabile/rilevabile, registro env.json affidabile, `list` con stato riconciliato
 - [x] **Phase 2: Create & Version Pairing** - Ambienti dind sicuri (TLS), persistenti, appaiati alla versione del demone host, senza orfani
-- [ ] **Phase 3: Activate, Deactivate & Remove** - Switch di context affidabile con guardia env-var, restore del context precedente, rimozione sicura e recupero stati rotti
+- [x] **Phase 3: Activate, Deactivate & Remove** - Switch di context affidabile con guardia env-var, restore del context precedente, rimozione sicura e recupero stati rotti (completed 2026-08-13)
 - [ ] **Phase 4: Export, Import & Locking** - Backup/restore in tar.zstd consistente e sicuro, lock contro corruzione concorrente
 
 ## Phase Details
@@ -97,11 +97,14 @@ Plans:
   4. Comandi concorrenti non corrompono lo stato: flock globale + per-ambiente non bloccante con errore "busy" chiaro
   5. Golden test di identità: create → pull immagine → export → destroy → import → immagini/container identici all'originale
 
-**Plans**: TBD
+**Plans**: 1/4 plans executed
 
 Plans:
 
-- TBD (da pianificare con /gsd-plan-phase)
+- [x] 04-01-PLAN.md — Global/per-environment locking enforcement and module provenance gate
+- [ ] 04-02-PLAN.md — Streaming PAX/zstd archive engine and export command
+- [ ] 04-03-PLAN.md — Validated import, atomic force replacement, and rollback
+- [ ] 04-04-PLAN.md — Automated UAT t-22 through t-26 and coverage evidence
 
 ## Progress
 
@@ -112,8 +115,8 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Scaffold, Registry & List | TBD | Complete | 2026-08-13 |
 | 2. Create & Version Pairing | 2/2 | Verification Complete | 2026-08-13 |
-| 3. Activate, Deactivate & Remove | 3/3 | In Progress|  |
-| 4. Export, Import & Locking | TBD | Not started | - |
+| 3. Activate, Deactivate & Remove | 3/3 | Complete    | 2026-08-13 |
+| 4. Export, Import & Locking | 1/4 | In Progress|  |
 
 ## Backlog
 

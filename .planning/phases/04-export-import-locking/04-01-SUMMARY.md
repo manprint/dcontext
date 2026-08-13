@@ -15,9 +15,9 @@ provides:
 affects: [04-02 archive export, 04-03 import, STATE-02]
 
 actuals:
-  tokens: 6075
-  tasks: 2
-  commits: 4
+  tokens: 6051
+  tasks: 3
+  commits: 5
 
 tech-stack:
   added: []
@@ -47,7 +47,7 @@ patterns-established:
   - "Mutation path: lifecycle.Guard, name validation, path derivation, lock acquisition, pinned host construction, lifecycle operation."
   - "Busy contention returns exact environment '<name>' is busy without host construction or environment-root mutation."
 
-requirements-completed: []
+requirements-completed: [STATE-02]
 
 coverage:
   - id: LOCK-API
@@ -128,10 +128,17 @@ coverage:
         ref: "cmd/dcontext/mutation_lock_test.go#TestListDoesNotAcquireMutationLock"
         status: pass
     human_judgment: false
+  - id: CHECKPOINT-PROVENANCE
+    description: "Human approved github.com/klauspost/compress v1.19.2 provenance before any archive dependency installation."
+    verification:
+      - kind: other
+        ref: "test -f go.mod && go version"
+        status: pass
+    human_judgment: false
 
-duration: 21 min
+duration: 27 min
 completed: 2026-08-14
-status: halted
+status: complete
 ---
 
 # Phase 4 Plan 1: Locking Enforcement Summary
@@ -140,10 +147,10 @@ status: halted
 
 ## Performance
 
-- **Duration:** 21 min
+- **Duration:** 27 min
 - **Started:** 2026-08-13T23:07:00Z (approximate; executor start timestamp was not persisted)
-- **Completed:** 2026-08-13T23:28:19Z
-- **Tasks:** 2 of 3
+- **Completed:** 2026-08-13T23:35:15Z
+- **Tasks:** 3 of 3
 - **Files modified:** 8 production/test files
 
 ## Accomplishments
@@ -157,8 +164,9 @@ status: halted
 1. **Task 1: Trace fail-fast locking through remove** - `bd004a1` (feat)
 2. **Task 2: Apply canonical locks and guard ordering to existing mutators** - `8844d3d` (feat)
 3. **Task 2 correction: enforce lock file permissions** - `3afa8c5` (fix)
+4. **Task 3: Approve zstd module provenance before archive implementation** - approved by user; no production commit
 
-**Plan metadata:** this halted-plan summary is committed before state checkpoint updates.
+**Plan metadata:** final closeout recorded in separate metadata commit.
 
 ## Files Created/Modified
 
@@ -208,13 +216,13 @@ status: halted
 
 ## Checkpoint Outcome
 
-Task 3 is intentionally blocked at the provenance checkpoint. No zstd module was installed and Plan 04-02 was not started.
+Task 3 provenance checkpoint approved. No zstd module was installed and Plan 04-02 was not started.
 
 - **Checkpoint:** Approve `github.com/klauspost/compress` v1.19.2 provenance.
 - **Review:** https://pkg.go.dev/github.com/klauspost/compress/zstd and https://github.com/klauspost/compress
 - **Automated checkpoint verification:** `test -f go.mod && go version` — PASS (`go1.26.1 linux/amd64`).
-- **Human approval:** Pending. User must confirm repository provenance and version v1.19.2.
-- **Resume signal:** `approved`, or provide an approved replacement Go module.
+- **Human approval:** Received from user in continuation request: `github.com/klauspost/compress` v1.19.2 provenance approved.
+- **Approved dependency:** `github.com/klauspost/compress` v1.19.2.
 
 ## Known Stubs
 
@@ -222,12 +230,12 @@ None in files created or modified by this plan.
 
 ## Next Phase Readiness
 
-Tasks 1–2 are committed and verified. Plan 04-02 remains blocked until explicit provenance approval; do not install `github.com/klauspost/compress` before approval.
+Tasks 1–2 are committed and verified; provenance gate is approved. Plan 04-02 may now install the approved dependency, but was intentionally not executed in this continuation.
 
 ## Self-Check: PASSED
 
 - `internal/registry/lock.go`, `internal/registry/lock_test.go`, `cmd/dcontext/mutation_lock.go`, and `cmd/dcontext/mutation_lock_test.go` exist.
-- Commits `bd004a1`, `8844d3d`, and `3afa8c5` exist in git history.
+- Commits `bd004a1`, `8844d3d`, `3afa8c5`, and `f91f951` exist in git history.
 - `go test ./... -count=1` passed.
 - `go vet ./...` passed.
 - `go test ./internal/registry ./cmd/dcontext -run 'Test.*Lock|Test.*Mutation' -count=1` passed.
@@ -236,4 +244,4 @@ Tasks 1–2 are committed and verified. Plan 04-02 remains blocked until explici
 ---
 *Phase: 04-export-import-locking*
 *Plan: 01*
-*Status: halted at Task 3 provenance checkpoint*
+*Status: complete*

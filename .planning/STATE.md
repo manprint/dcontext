@@ -4,9 +4,9 @@ milestone: v1.0
 milestone_name: Core dind Environments
 current_phase: 4
 current_phase_name: Export, Import & Locking
-status: planning
-stopped_at: Halted at 04-01 Task 3 provenance checkpoint
-last_updated: "2026-08-13T23:31:01.210Z"
+status: executing
+stopped_at: Completed 04-01-PLAN.md
+last_updated: "2026-08-13T23:35:15.607Z"
 last_activity: 2026-08-13
 last_activity_desc: Phase 1 plans creati (01-01 tracer contract+registry, 01-02 list reconcile live)
 progress:
@@ -28,11 +28,11 @@ See: .planning/PROJECT.md (updated 2026-08-13)
 ## Current Position
 
 Phase: 4 — Export, Import & Locking
-Plan: Not started
-Status: Ready to plan
+Plan: 2 of 4
+Status: Ready to execute
 Last activity: 2026-08-13 — Phase 03 complete, transitioned to Phase 4
 
-Progress: [██████████] 100%
+Progress: [███████░░░] 73%
 
 ## Performance Metrics
 
@@ -61,6 +61,7 @@ Progress: [██████████] 100%
 | Phase 03-activate-deactivate-remove P1 | 10 min | 3 tasks | 12 files |
 | Phase 03 P02 | 44 min | 3 tasks | 17 files |
 | Phase 03 P03 | 8 min | 3 tasks | 8 files |
+| Phase 04 P01 | 27 min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -84,6 +85,7 @@ Recent decisions affecting current work:
 - [Phase 03]: Force removal skips confirmation and retains existing guards and teardown order — Explicit non-interactive authority must not regress D-37/D-38/D-39/D-40 recovery
 - [Phase ?]: Phase 04-01: use short global reservation plus sorted nonblocking per-environment locks; retain only per-environment locks across long mutation work.
 - [Phase ?]: Phase 04-01: guard, validate, derive paths, acquire locks, then construct pinned host for all mutators; list remains lock-free.
+- [Phase ?]: Phase 04-01 Task 3: user approved github.com/klauspost/compress v1.19.2 provenance; dependency installation remains deferred to Plan 04-02.
 
 ### Pending Todos
 
@@ -94,7 +96,6 @@ None yet.
 - [Phase 2]: Ricerca flag — decisione TLS finale (SAN entrypoint dind), allocazione porta, storage driver: serve spike su dind reale in planning
 - [Phase 4]: Ricerca flag — cleanup stale-state containerd post-import (confidenza MEDIUM), golden test cross-version
 - [Phase 1]: Gap ricerca — floor Go ≥1.25.9 (CVE-2026-32288) e SDK moby con negoziazione bounded [1.41, 1.51] (host 20.x): da fissare al planning di Phase 1
-- Phase 04-01 halted at Task 3 provenance checkpoint: human approval required for github.com/klauspost/compress v1.19.2 before Plan 04-02.
 
 ## Deferred Items
 
@@ -106,6 +107,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-13T23:31:01.200Z
-Stopped at: Halted at 04-01 Task 3 provenance checkpoint
-Resume file: .planning/phases/04-export-import-locking/04-01-SUMMARY.md
+Last session: 2026-08-13T23:34:13.828Z
+Stopped at: Completed 04-01-PLAN.md
+Resume file: None
