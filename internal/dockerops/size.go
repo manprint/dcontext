@@ -24,7 +24,9 @@ import (
 // container errors.
 func SizeViaExec(ctx context.Context, c *client.Client, containerName string) (string, error) {
 	exec, err := c.ExecCreate(ctx, containerName, client.ExecCreateOptions{
-		Cmd: []string{"du", "-s", "/var/lib/docker"},
+		Cmd:          []string{"du", "-s", "/var/lib/docker"},
+		AttachStdout: true,
+		AttachStderr: true,
 	})
 	if err != nil {
 		return "", err

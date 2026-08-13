@@ -1,7 +1,7 @@
 BINARY := docker-dcontext
 PLUGIN_DIR := $(HOME)/.docker/cli-plugins
 
-.PHONY: build install test
+.PHONY: build install test test-e2e test-all
 
 # build compiles the plugin binary (D-15). CGO disabled for a static binary;
 # -trimpath for reproducible builds.
@@ -13,6 +13,14 @@ build:
 install: build
 	install -m 755 $(BINARY) $(PLUGIN_DIR)/
 
-# test runs the full test suite.
+# test runs the unit test suite.
 test:
 	go test ./...
+
+# test-e2e runs the automated UAT suite (unit + scenarios). No manual steps.
+test-e2e:
+	bash scripts/uat/run.sh
+
+# test-all is the full gate: unit + e2e + vet.
+test-all: test test-e2e
+	go vet ./...

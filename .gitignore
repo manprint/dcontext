@@ -1,2 +1,3 @@
 # build artifact
 /docker-dcontext
+scripts/uat/results/
