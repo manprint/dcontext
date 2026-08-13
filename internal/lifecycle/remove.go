@@ -62,14 +62,22 @@ func Remove(ctx context.Context, root, name string, force bool, opts RunOptions)
 	if err := opts.Ctx.Remove(ctx, ctxName); err != nil {
 		return fmt.Errorf("remove context '%s': %w", ctxName, err)
 	}
-	if err := opts.Host.RemoveDataDir(ctx, dataDir); err != nil {
-		return fmt.Errorf("remove data directory '%s': %w", dataDir, err)
-	}
 	env.Status = "removed"
 	if _, err := os.Stat(envDir); err == nil {
+		// Record terminal state before the helper removes root-owned contents.
+		// The write is the final durable state transition for callers that need
+		// to inspect teardown failures; successful removal then removes it with
+		// the rest of the registry directory.
 		if err := opts.State.Write(envPath, env); err != nil {
 			return fmt.Errorf("write removed environment '%s': %w", name, err)
 		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("check environment directory '%s': %w", envDir, err)
+	}
+	if err := opts.Host.RemoveDataDir(ctx, dataDir); err != nil {
+		return fmt.Errorf("remove data directory '%s': %w", dataDir, err)
+	}
+	if _, err := os.Stat(envDir); err == nil {
 		if err := os.Remove(envPath); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("remove terminal env.json '%s': %w", envPath, err)
 		}
