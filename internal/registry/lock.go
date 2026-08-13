@@ -12,20 +12,6 @@ import (
 
 var ErrRegistryBusy = errors.New("registry is busy")
 
-// AcquireGlobalLock is retained for callers outside the Phase 4 adapter while
-// they migrate to AcquireMutationLocks. New mutators must not use it.
-func AcquireGlobalLock(root string) (*flock.Flock, error) {
-	if err := ensureLockParents(root); err != nil {
-		return nil, err
-	}
-	l := flock.New(filepath.Join(root, ".lock"), flock.SetPermissions(0o600))
-	if err := l.Lock(); err != nil {
-		_ = l.Close()
-		return nil, err
-	}
-	return l, nil
-}
-
 // MutationLocks owns the nonblocking per-environment locks for one mutation.
 // The global reservation is intentionally not retained after construction.
 type MutationLocks struct {
@@ -36,7 +22,7 @@ type MutationLocks struct {
 // per-environment locks for the caller's long-running mutation. It creates only
 // stateRoot and stateRoot/locks; the environments root is owned by callers.
 func AcquireMutationLocks(stateRoot string, names ...string) (*MutationLocks, error) {
-	if err := ensureLockParents(stateRoot); err != nil {
+	if err := ensureStateRoot(stateRoot); err != nil {
 		return nil, err
 	}
 
@@ -49,6 +35,10 @@ func AcquireMutationLocks(stateRoot string, names ...string) (*MutationLocks, er
 	if !ok {
 		_ = global.Close()
 		return nil, ErrRegistryBusy
+	}
+	if err := ensureLocksRoot(stateRoot); err != nil {
+		_ = global.Unlock()
+		return nil, err
 	}
 
 	ordered, err := uniqueSortedLockNames(names)
@@ -104,13 +94,17 @@ func (l *MutationLocks) Unlock() error {
 	return firstErr
 }
 
-func ensureLockParents(stateRoot string) error {
+func ensureStateRoot(stateRoot string) error {
 	if err := os.MkdirAll(stateRoot, 0o700); err != nil {
 		return fmt.Errorf("create state root: %w", err)
 	}
 	if err := os.Chmod(stateRoot, 0o700); err != nil {
 		return fmt.Errorf("secure state root: %w", err)
 	}
+	return nil
+}
+
+func ensureLocksRoot(stateRoot string) error {
 	locksRoot := filepath.Join(stateRoot, "locks")
 	if err := os.MkdirAll(locksRoot, 0o700); err != nil {
 		return fmt.Errorf("create lock root: %w", err)

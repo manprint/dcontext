@@ -1,13 +1,10 @@
 package main
 
 import (
-	"fmt"
-
 	"github.com/spf13/cobra"
 
-	"dcontext/internal/dockerops"
+	"dcontext/internal/create"
 	"dcontext/internal/lifecycle"
-	"dcontext/internal/registry"
 )
 
 func newDeactivateCommand() *cobra.Command {
@@ -19,16 +16,19 @@ func newDeactivateCommand() *cobra.Command {
 			if err := lifecycle.Guard(cmd.Context(), true); err != nil {
 				return err
 			}
-			root, err := lifecycleRoot(cmd)
+			if err := create.ValidateName(args[0]); err != nil {
+				return err
+			}
+			stateRoot, root, err := mutationRoots()
 			if err != nil {
 				return err
 			}
-			lock, err := registry.AcquireGlobalLock(root)
+			locks, err := acquireMutationLocks(stateRoot, args[0])
 			if err != nil {
-				return fmt.Errorf("acquire global lock: %w", err)
+				return err
 			}
-			defer lock.Unlock()
-			host, err := dockerops.NewHost()
+			defer locks.Unlock()
+			host, err := newPinnedHost()
 			if err != nil {
 				return err
 			}

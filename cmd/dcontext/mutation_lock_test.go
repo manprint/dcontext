@@ -6,9 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
+	"dcontext/internal/dockerops"
 	"dcontext/internal/registry"
 )
 
@@ -41,6 +45,132 @@ func TestAcquireMutationLocksAdapterPreservesBusyText(t *testing.T) {
 	_, err = acquireMutationLocks(stateRoot, "demo")
 	if err == nil || err.Error() != "acquire mutation lock: environment 'demo' is busy" {
 		t.Fatalf("adapter busy error = %v", err)
+	}
+}
+
+func TestMutationAdapterReleasesGlobalAfterPerEnvironmentAcquire(t *testing.T) {
+	stateRoot := t.TempDir()
+	held, err := acquireMutationLocks(stateRoot, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Unlock()
+
+	other, err := acquireMutationLocks(stateRoot, "other")
+	if err != nil {
+		t.Fatalf("global reservation was retained during mutation: %v", err)
+	}
+	if err := other.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMutatingCommandsGuardBeforePathsOrHost(t *testing.T) {
+	for _, command := range []struct {
+		name string
+		new  func() *cobra.Command
+	}{
+		{name: "create", new: newCreateCommand},
+		{name: "activate", new: newActivateCommand},
+		{name: "deactivate", new: newDeactivateCommand},
+		{name: "remove", new: newRemoveCommand},
+	} {
+		t.Run(command.name, func(t *testing.T) {
+			t.Setenv("DOCKER_HOST", "unix:///secret/socket")
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			called := false
+			original := newPinnedHost
+			newPinnedHost = func() (*dockerops.Host, error) {
+				called = true
+				return nil, errors.New("host must not be constructed")
+			}
+			defer func() { newPinnedHost = original }()
+
+			cmd := command.new()
+			cmd.SetArgs([]string{"demo"})
+			err := cmd.ExecuteContext(context.Background())
+			if err == nil || !strings.Contains(err.Error(), "DOCKER_HOST") {
+				t.Fatalf("guard error = %v, want DOCKER_HOST", err)
+			}
+			if strings.Contains(err.Error(), "secret/socket") {
+				t.Fatalf("guard leaked override value: %v", err)
+			}
+			if called {
+				t.Fatal("mutator constructed host before guard completed")
+			}
+			if _, err := os.Stat(filepath.Join(home, ".dcontext")); !os.IsNotExist(err) {
+				t.Fatalf("guard created state root: %v", err)
+			}
+		})
+	}
+}
+
+func TestMutatingCommandsFailAtBusyEnvironmentBeforeHostConstruction(t *testing.T) {
+	clearMutationEnv(t)
+	for _, command := range []struct {
+		name string
+		new  func() *cobra.Command
+	}{
+		{name: "create", new: newCreateCommand},
+		{name: "activate", new: newActivateCommand},
+		{name: "deactivate", new: newDeactivateCommand},
+		{name: "remove", new: newRemoveCommand},
+	} {
+		t.Run(command.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			stateRoot := filepath.Join(home, ".dcontext")
+			held, err := registry.AcquireMutationLocks(stateRoot, "demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer held.Unlock()
+
+			called := false
+			original := newPinnedHost
+			newPinnedHost = func() (*dockerops.Host, error) {
+				called = true
+				return nil, errors.New("host must not be constructed")
+			}
+			defer func() { newPinnedHost = original }()
+
+			cmd := command.new()
+			args := []string{"demo"}
+			if command.name == "remove" {
+				args = append(args, "--force")
+			}
+			cmd.SetArgs(args)
+			err = cmd.ExecuteContext(context.Background())
+			want := "acquire mutation lock: environment 'demo' is busy"
+			if err == nil || err.Error() != want {
+				t.Fatalf("busy error = %v, want %q", err, want)
+			}
+			if called {
+				t.Fatal("mutator constructed host before acquiring environment lock")
+			}
+			if _, err := os.Stat(filepath.Join(home, ".dcontext", "environments")); !os.IsNotExist(err) {
+				t.Fatalf("busy mutator created environments root: %v", err)
+			}
+		})
+	}
+}
+
+func TestListDoesNotAcquireMutationLock(t *testing.T) {
+	clearMutationEnv(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	stateRoot := filepath.Join(home, ".dcontext")
+	held, err := registry.AcquireMutationLocks(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Unlock()
+
+	cmd := newListCommand()
+	cmd.SetArgs(nil)
+	if err := cmd.ExecuteContext(context.Background()); err != nil {
+		t.Fatalf("list was blocked by mutation lock: %v", err)
 	}
 }
 

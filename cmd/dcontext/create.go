@@ -2,16 +2,12 @@ package main
 
 import (
 	"context"
-	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"dcontext/internal/contextops"
 	"dcontext/internal/create"
-	"dcontext/internal/dockerops"
-	"dcontext/internal/registry"
+	"dcontext/internal/lifecycle"
 )
 
 // cliCreateCtxOps adapts the contextops package functions to the create
@@ -35,10 +31,8 @@ func (cliCreateCtxOps) Remove(ctx context.Context, name string) error {
 // write-ahead pipeline (D-28) delivering a TLS-secured, host-network,
 // host-version-paired dind environment.
 //
-// The command layer owns the global flock for the WHOLE pipeline (PATTERNS
-// L71, RESEARCH L103): concurrent creates serialize their state writes and
-// their port allocations, so two environments land on distinct ascending
-// ports (D-20). Host daemon ops go through the pinned-socket Host (SEC-03).
+// The command layer retains only the per-environment lock for the whole
+// pipeline. Host daemon ops go through the pinned-socket Host (SEC-03).
 // All diagnostics go to stderr; stdout stays pure.
 func newCreateCommand() *cobra.Command {
 	cmd := &cobra.Command{
@@ -46,22 +40,23 @@ func newCreateCommand() *cobra.Command {
 		Short: "Create a dind environment",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			home, err := os.UserHomeDir()
+			if err := lifecycle.Guard(cmd.Context(), true); err != nil {
+				return err
+			}
+			if err := create.ValidateName(args[0]); err != nil {
+				return err
+			}
+			stateRoot, root, err := mutationRoots()
 			if err != nil {
 				return err
 			}
-			root := filepath.Join(home, ".dcontext", "environments")
-			if err := os.MkdirAll(root, 0o700); err != nil {
-				return fmt.Errorf("create registry root: %w", err)
-			}
-
-			lock, err := registry.AcquireGlobalLock(root)
+			locks, err := acquireMutationLocks(stateRoot, args[0])
 			if err != nil {
-				return fmt.Errorf("acquire global lock: %w", err)
+				return err
 			}
-			defer lock.Unlock()
+			defer locks.Unlock()
 
-			host, err := dockerops.NewHost()
+			host, err := newPinnedHost()
 			if err != nil {
 				return err
 			}

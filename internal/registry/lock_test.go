@@ -69,9 +69,28 @@ func TestAcquireMutationLocksRejectsBusyEnvironmentAndCleansPartialLocks(t *test
 	}
 }
 
+func TestAcquireMutationLocksUsesLexicalOrder(t *testing.T) {
+	stateRoot := t.TempDir()
+	a, err := AcquireMutationLocks(stateRoot, "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Unlock()
+	b, err := AcquireMutationLocks(stateRoot, "beta")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Unlock()
+
+	_, err = AcquireMutationLocks(stateRoot, "beta", "alpha")
+	if err == nil || err.Error() != "environment 'alpha' is busy" {
+		t.Fatalf("acquisition error = %v, want lexical first lock alpha", err)
+	}
+}
+
 func TestAcquireMutationLocksGlobalBusyIsStable(t *testing.T) {
 	stateRoot := t.TempDir()
-	if err := ensureLockParents(stateRoot); err != nil {
+	if err := ensureStateRoot(stateRoot); err != nil {
 		t.Fatal(err)
 	}
 	held := flock.New(filepath.Join(stateRoot, ".lock"), flock.SetPermissions(0o600))
