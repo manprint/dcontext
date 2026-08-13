@@ -75,6 +75,17 @@ func (h *Host) ContainerExists(ctx context.Context, name string) (bool, error) {
 	return st.Exists, err
 }
 
+// StartContainer starts an existing environment container.
+func (h *Host) StartContainer(ctx context.Context, name string) error {
+	return StartContainer(ctx, h.c, name)
+}
+
+// StopContainer stops an environment container with the requested grace
+// period. It is a no-op for an exited container (D-40).
+func (h *Host) StopContainer(ctx context.Context, name string, timeoutSec int) error {
+	return StopContainer(ctx, h.c, name, timeoutSec)
+}
+
 // Close releases the underlying client connection.
 func (h *Host) Close() error {
 	return h.c.Close()
