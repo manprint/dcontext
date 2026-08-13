@@ -1,0 +1,6 @@
+NAME     STATUS   ACTIVE  VERSION  IMAGE               SIZE   CREATED
+alpha    running          29.7.2   docker:29.7.2-dind  -      2026-08-13T09:00:00Z
+beta     running  *       29.7.2   docker:29.7.2-dind  1.1GB  2026-08-13T09:00:00Z
+gamma    stopped          29.7.2   docker:29.7.2-dind  -      2026-08-13T09:00:00Z
+delta    missing          29.7.2   docker:29.7.2-dind  -      2026-08-13T09:00:00Z
+epsilon  partial                                       -      

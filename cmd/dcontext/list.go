@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 
+	"dcontext/internal/contextops"
+	"dcontext/internal/dockerops"
 	"dcontext/internal/list"
 	"dcontext/internal/registry"
 )
@@ -16,12 +19,30 @@ const (
 	formatJSON  = "json"
 )
 
-// newListCommand builds the `dcontext list` command (D-07/D-09).
+// cliContextOps adapts the contextops package functions to the list
+// ContextOps interface: context existence via CLI re-exec (D-16), ACTIVE via
+// the docker config file (D-10). The package stays framework-free; only this
+// command layer knows the plugin SDK.
+type cliContextOps struct{}
+
+func (cliContextOps) Exists(ctx context.Context, name string) (bool, error) {
+	return contextops.ContextExists(ctx, name)
+}
+
+func (cliContextOps) Current() (string, error) {
+	return contextops.CurrentContext()
+}
+
+// newListCommand builds the `dcontext list` command (D-07/D-09): full live
+// reconcile of registry entries against host container state (dockerops,
+// pinned socket — SEC-03) and context state (contextops re-exec).
 //
 // The registry root is the fixed plugin-owned path ~/.dcontext/environments
-// (D-01) — never derived from DOCKER_CONFIG. The zero-environment path prints
-// the header only and exits 0 (LIFE-04). Diagnostics go to stderr; stdout is
-// reserved for render output only (stdout purity, Pitfall 3).
+// (D-01). The zero-environment path renders header/[]/nothing without any
+// daemon contact (Open Question 3); with environments present, a daemon
+// failure is a hard error (stderr + non-zero exit, no degraded table).
+// Diagnostics and hints go to stderr; stdout is reserved for render output
+// only (Pitfall 3).
 func newListCommand() *cobra.Command {
 	var format string
 	var quiet bool
@@ -46,22 +67,29 @@ func newListCommand() *cobra.Command {
 				return err
 			}
 
-			rows := make([]list.Row, 0, len(entries))
-			for _, e := range entries {
-				// Local minimal mapping: valid entry → env.Status (fallback
-				// "stopped"), entry with Err → "partial". The live-reconcile
-				// Compose replaces this in plan 01-02.
-				status := "stopped"
-				if e.Err != nil {
-					status = "partial"
-				} else if e.Env != nil && e.Env.Status != "" {
-					status = e.Env.Status
+			var rows []list.Row
+			var hints []string
+			if len(entries) > 0 {
+				// Host is constructed only when environments exist (Open
+				// Question 3: zero envs → no daemon contact at all).
+				host, err := dockerops.NewHost()
+				if err != nil {
+					return err
 				}
-				rows = append(rows, list.Row{
-					Name:    e.Name,
-					Status:  status,
-					Version: envVersion(e),
-				})
+				defer host.Close()
+
+				rows, hints, err = list.Compose(cmd.Context(), entries, host, cliContextOps{})
+				if err != nil {
+					// Daemon unreachable with envs present: cobra prints the
+					// error to stderr and exits non-zero (Open Question 3).
+					return err
+				}
+			} else {
+				rows = []list.Row{}
+			}
+
+			for _, h := range hints {
+				fmt.Fprintln(cmd.ErrOrStderr(), h)
 			}
 
 			out := cmd.OutOrStdout() // output ONLY via the render path
@@ -80,11 +108,4 @@ func newListCommand() *cobra.Command {
 	cmd.Flags().BoolVarP(&quiet, "quiet", "q", false, "print only environment names")
 
 	return cmd
-}
-
-func envVersion(e registry.Entry) string {
-	if e.Env == nil {
-		return ""
-	}
-	return e.Env.Version
 }
