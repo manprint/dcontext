@@ -18,7 +18,7 @@ affects: [phase-3-verification, LIFE-05]
 actuals:
   tokens: 3338
   tasks: 3
-  commits: 4
+  commits: 6
 
 # Tech tracking
 tech-stack:
@@ -123,7 +123,7 @@ Each task was committed atomically:
 2. **Task 2: Add end-to-end confirmation and non-interactive regression scenario** - `1bbdaef` (test)
 3. **Task 3: Record gap-closure UAT, summary, and verification gates** - `74f9995` (docs; UAT record)
 
-**Plan metadata:** `175f37a` (docs: complete remove confirmation plan)
+**Plan metadata:** `175f37a`, `739d2be`, and final summary correction commit.
 
 ## Files Created/Modified
 
@@ -196,7 +196,7 @@ None.
 ## Self-Check: PASSED
 
 - Created files `cmd/dcontext/remove_test.go`, `scripts/uat/t-21-remove-confirmation.sh`, and this SUMMARY exist.
-- Task commits `aa7736f`, `1bbdaef`, `74f9995`, and metadata commit `175f37a` exist in history.
+- Task commits `aa7736f`, `1bbdaef`, and `74f9995`, plus metadata commits `175f37a` and `739d2be`, exist in history.
 - `03-VERIFICATION.md` unchanged by this plan.
 - Targeted tests, build, vet, full Go tests, t-21, full UAT, and `make test-all` passed.
 
