@@ -107,7 +107,11 @@ func NewStatfsSpaceChecker() SpaceChecker { return statfsSpaceChecker{} }
 
 func (statfsSpaceChecker) Check(target string, required int64) error {
 	var stat unix.Statfs_t
-	if err := unix.Statfs(target, &stat); err != nil {
+	statTarget := target
+	if _, err := os.Stat(statTarget); errors.Is(err, os.ErrNotExist) {
+		statTarget = filepath.Dir(statTarget)
+	}
+	if err := unix.Statfs(statTarget, &stat); err != nil {
 		return fmt.Errorf("stat archive space target %s: %w", target, err)
 	}
 	if stat.Bsize <= 0 || stat.Bavail > uint64(math.MaxInt64)/uint64(stat.Bsize) {
@@ -449,10 +453,8 @@ func validateHeader(h *tar.Header, root string, seen map[string]entryInfo) error
 	if h.Typeflag == tar.TypeReg && h.Size < 0 {
 		return fmt.Errorf("archive invalid: negative file size")
 	}
-	for key := range h.PAXRecords {
-		if key == "SCHILY.acl.access" || key == "SCHILY.acl.default" {
-			return metadataUnsupported("textual ACL record " + key)
-		}
+	if err := validatePAXMetadata(h.PAXRecords); err != nil {
+		return err
 	}
 	if root != "" {
 		for ancestor := parentArchivePath(h.Name, root); ancestor != root+"/"; ancestor = parentArchivePath(ancestor, root) {
@@ -461,6 +463,20 @@ func validateHeader(h *tar.Header, root string, seen map[string]entryInfo) error
 			}
 			if ancestor == root+"/" {
 				break
+			}
+		}
+	}
+	return nil
+}
+
+func validatePAXMetadata(records map[string]string) error {
+	for key, value := range records {
+		if key == "SCHILY.acl.access" || key == "SCHILY.acl.default" {
+			return metadataUnsupported("textual ACL record " + key)
+		}
+		if strings.HasPrefix(key, "SCHILY.xattr.system.posix_acl_") {
+			if err := validateACL([]byte(value)); err != nil {
+				return metadataUnsupported(fmt.Sprintf("invalid ACL xattr %q: %v", strings.TrimPrefix(key, "SCHILY.xattr."), err))
 			}
 		}
 	}
@@ -607,8 +623,10 @@ func Extract(in io.Reader, stageDir string, checker SpaceChecker) error {
 	if err != nil {
 		return err
 	}
-	target := filepath.Dir(stageDir)
+	target := stageDir
+	stageExists := false
 	if _, err := os.Stat(stageDir); err == nil {
+		stageExists = true
 		if !mustBeEmptyDir(stageDir) {
 			return fmt.Errorf("archive stage is not empty: %s", stageDir)
 		}
@@ -621,8 +639,10 @@ func Extract(in io.Reader, stageDir string, checker SpaceChecker) error {
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		return err
 	}
-	if err := os.Mkdir(stageDir, 0o700); err != nil {
-		return err
+	if !stageExists {
+		if err := os.MkdirAll(stageDir, 0o700); err != nil {
+			return err
+		}
 	}
 	if _, err := seeker.Seek(0, io.SeekStart); err != nil {
 		return err
@@ -799,6 +819,13 @@ func validateEnv(env registry.Env, root string) error {
 }
 
 func readAuthoritativeEnv(sourceDir, root string) (registry.Env, error) {
+	info, err := os.Lstat(filepath.Join(sourceDir, "env.json"))
+	if err != nil {
+		return registry.Env{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return registry.Env{}, fmt.Errorf("archive invalid: env.json must be a regular file")
+	}
 	data, err := os.ReadFile(filepath.Join(sourceDir, "env.json"))
 	if err != nil {
 		return registry.Env{}, err

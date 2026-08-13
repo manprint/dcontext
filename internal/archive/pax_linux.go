@@ -28,6 +28,11 @@ func readXattrs(name string) (map[string][]byte, error) {
 		if strings.HasPrefix(key, "system.posix_acl_") && len(value) == 0 {
 			return nil, metadataUnsupported(fmt.Sprintf("empty ACL xattr %q on %q", key, name))
 		}
+		if strings.HasPrefix(key, "system.posix_acl_") {
+			if err := validateACL(value); err != nil {
+				return nil, metadataUnsupported(fmt.Sprintf("invalid ACL xattr %q on %q: %v", key, name, err))
+			}
+		}
 		result[key] = value
 	}
 	return result, nil
@@ -82,9 +87,27 @@ func applyXattrs(name string, records map[string]string) error {
 		if strings.HasPrefix(key, "system.posix_acl_") && len(records["SCHILY.xattr."+key]) == 0 {
 			return metadataUnsupported(fmt.Sprintf("empty ACL xattr %q", key))
 		}
+		if strings.HasPrefix(key, "system.posix_acl_") {
+			if err := validateACL([]byte(records["SCHILY.xattr."+key])); err != nil {
+				return metadataUnsupported(fmt.Sprintf("invalid ACL xattr %q: %v", key, err))
+			}
+		}
 		if err := unix.Lsetxattr(name, key, []byte(records["SCHILY.xattr."+key]), 0); err != nil {
 			return metadataUnsupported(fmt.Sprintf("set xattr %q on %q: %v", key, name, err))
 		}
+	}
+	return nil
+}
+
+func validateACL(value []byte) error {
+	// Linux POSIX ACL xattrs use little-endian version 2 followed by 8-byte
+	// entries. Rejecting malformed bytes prevents restoring arbitrary opaque
+	// values under a required ACL namespace.
+	if len(value) < 4 || len(value[0:4]) != 4 || value[0] != 0x02 || value[1] != 0 || value[2] != 0 || value[3] != 0 {
+		return fmt.Errorf("unsupported ACL version")
+	}
+	if (len(value)-4)%8 != 0 {
+		return fmt.Errorf("ACL payload is not entry-aligned")
 	}
 	return nil
 }

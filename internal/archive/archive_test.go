@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,6 +104,13 @@ func TestMetadataUnsupportedErrorsAreStable(t *testing.T) {
 	}
 }
 
+func TestMalformedRawACLIsRejected(t *testing.T) {
+	archive := paxArchiveWithEnv(t, map[string]string{"SCHILY.xattr.system.posix_acl_access": "bad"})
+	if _, err := Inspect(bytes.NewReader(archive)); err == nil || !strings.HasPrefix(err.Error(), "archive metadata unsupported: invalid ACL") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 func TestSpaceCheckerUsesCheckedArithmeticAndTargetFilesystem(t *testing.T) {
 	checker := &fakeSpaceChecker{available: 1}
 	if err := checker.Check("/stage", 2); err == nil || err.Error() != "insufficient archive space: required=2 available=1 target=/stage" {
@@ -195,10 +203,21 @@ func duplicateRootArchive(t *testing.T) io.Reader {
 }
 
 func paxArchive(t *testing.T, records map[string]string) []byte {
+	return paxArchiveWithEnv(t, records)
+}
+
+func paxArchiveWithEnv(t *testing.T, records map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	if err := tw.WriteHeader(&tar.Header{Name: "alpha/", Mode: 0o755, Typeflag: tar.TypeDir, Format: tar.FormatPAX, PAXRecords: records}); err != nil {
+		t.Fatal(err)
+	}
+	env := []byte(`{"schemaVersion":"1","name":"alpha"}`)
+	if err := tw.WriteHeader(&tar.Header{Name: "alpha/env.json", Mode: 0o600, Typeflag: tar.TypeReg, Format: tar.FormatPAX, Size: int64(len(env))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(env); err != nil {
 		t.Fatal(err)
 	}
 	if err := tw.Close(); err != nil {
