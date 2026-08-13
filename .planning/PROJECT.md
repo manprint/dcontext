@@ -66,6 +66,16 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 | dind appaiato alla versione del demone host | Coerenza client/demone; il plugin funziona con qualunque versione host | — Pending |
 | list ricca (stato, attivo, dimensione, data) | Utile per gestire più ambienti | — Pending |
 
+## Current Milestone: v1.0 Core dind Environments
+
+**Goal:** Plugin CLI Docker in Go per creare ambienti Docker isolati docker-in-docker, gestiti in modo affidabile e trasparente tramite docker context nativo.
+
+**Target features:**
+- create/activate/deactivate/list/remove ambienti dind con persistenza bind mount
+- export/import ambiente in tar.zstd
+- appaiamento versione dind ↔ demone host
+- blocco activate con errore chiaro se DOCKER_HOST/DOCKER_CONTEXT settate
+
 ## Evolution
 
 This document evolves at phase transitions and milestone boundaries.
@@ -84,4 +94,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-08-13 after initialization*
+*Last updated: 2026-08-13 after milestone v1.0 start*
