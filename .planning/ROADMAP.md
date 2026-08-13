@@ -73,12 +73,12 @@ Plans:
   4. `dcontext remove <nome>` blocca se l'ambiente è attivo; chiede conferma (o `--force`); ordine sicuro: stop → `docker context rm` → rimozione dir via helper container (file root-owned), con verifica dell'eliminazione
   5. Stati parziali/rotti recuperabili: `list` mostra `missing`/`partial` con hint di riparazione; `remove` gestisce ambienti rotti; deactivate dopo uno switch manuale dell'utente ripristina comunque il context dell'attivazione
 
-**Plans**: 1/2 plans executed
+**Plans**: 2/2 plans executed
 
 Plans:
 
 - [x] 03-01-PLAN.md
-- [ ] 03-02-PLAN.md
+- [x] 03-02-PLAN.md
 
 - TBD (da pianificare con /gsd-plan-phase)
 
@@ -110,7 +110,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 |-------|----------------|--------|-----------|
 | 1. Scaffold, Registry & List | TBD | Complete | 2026-08-13 |
 | 2. Create & Version Pairing | 2/2 | Verification Complete | 2026-08-13 |
-| 3. Activate, Deactivate & Remove | 1/2 | In Progress|  |
+| 3. Activate, Deactivate & Remove | 2/2 | In Progress|  |
 | 4. Export, Import & Locking | TBD | Not started | - |
 
 ## Backlog

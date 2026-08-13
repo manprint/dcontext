@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: Core dind Environments
 current_phase: 03
 current_phase_name: activate-deactivate-remove
-status: executing
-stopped_at: Completed 03-01-PLAN.md
-last_updated: "2026-08-13T18:23:02.715Z"
+status: verifying
+stopped_at: Completed 03-02-PLAN.md
+last_updated: "2026-08-13T19:08:37.480Z"
 last_activity: 2026-08-13
 last_activity_desc: Phase 1 plans creati (01-01 tracer contract+registry, 01-02 list reconcile live)
 progress:
   total_phases: 3
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 6
-  completed_plans: 5
+  completed_plans: 6
 ---
 
 # Project State
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-08-13)
 
 Phase: 03 (activate-deactivate-remove) — EXECUTING
 Plan: 2 of 2
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-08-13 — Phase 03 execution started
 
-Progress: [████████░░] 83%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -59,6 +59,7 @@ Progress: [████████░░] 83%
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 03-activate-deactivate-remove P1 | 10 min | 3 tasks | 12 files |
+| Phase 03 P02 | 44 min | 3 tasks | 17 files |
 
 ## Accumulated Context
 
@@ -75,6 +76,9 @@ Recent decisions affecting current work:
 - [Phase ?]: Phase 2 complete; CR-01 deferred to 999.x fresh-host test (daemon auto-pull confirmed architecture)
 - [Phase ?]: Phase 3 plan 1: guard Docker context mutations against all four override variables without leaking values
 - [Phase ?]: Phase 3 plan 1: use pinned host SDK for container lifecycle and re-exec plus config read-back for context changes
+- [Phase ?]: Remove stops and removes environment containers before helper cleanup and context teardown.
+- [Phase ?]: Force remove reconstructs broken state from exact dcontext-name resources.
+- [Phase ?]: UAT cleanup restores default and uses default host context for inspection.
 
 ### Pending Todos
 
@@ -96,6 +100,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-13T18:23:02.709Z
-Stopped at: Completed 03-01-PLAN.md
-Resume file: .planning/phases/03-activate-deactivate-remove/03-02-PLAN.md
+Last session: 2026-08-13T19:08:37.474Z
+Stopped at: Completed 03-02-PLAN.md
+Resume file: None
