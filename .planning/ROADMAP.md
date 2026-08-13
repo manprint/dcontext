@@ -7,6 +7,7 @@ Milestone v1.0 "Core dind Environments": plugin CLI Docker in Go che crea ambien
 ## Phases
 
 **Phase Numbering:**
+
 - Integer phases (1, 2, 3): Planned milestone work
 - Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
 
@@ -20,65 +21,81 @@ Decimal phases appear between their surrounding integers in numeric order.
 ## Phase Details
 
 ### Phase 1: Scaffold, Registry & List
+
 **Goal**: Il plugin è installabile e rilevabile da Docker CLI 27+, mantiene un registro stato affidabile per ambiente e mostra gli ambienti con stato riconciliato contro container/context live.
 **Depends on**: Nothing (first phase)
 **Requirements**: VER-02, LIFE-04, STATE-01, SEC-03
 **Success Criteria** (what must be TRUE):
+
   1. Utente installa il plugin: binario `docker-dcontext` in `~/.docker/cli-plugins/` con mode 0755; `docker help` elenca dcontext; `docker info` non segnala plugin invalidi
   2. Contratto metadata valido: il subcomando nascosto emette JSON puro (SchemaVersion "0.1.0", Vendor); log e diagnosi su stderr, stdout riservato all'output dei comandi (script-safe con `--format`)
   3. `dcontext list` mostra NAME, STATUS, ACTIVE (`*`), VERSION, IMAGE, SIZE, CREATED con `--format table|json` e `-q`; funziona con zero ambienti, con ambienti fermi (SIZE `-` per fermi) e con ambienti il cui container/context è stato rimosso esternamente (stato riconciliato + hint di riparazione)
   4. Lo stato è autorevole: env.json scritto atomicamente (temp+rename); ogni comando riconcilia metadati vs container/context live; stato mancante o corrotto gestito senza crash
   5. Tutte le operazioni host passano dal client esplicito pinnato a `unix:///var/run/docker.sock` (mai il client ambientale che segue il context corrente): `list` e reconcile funzionano anche mentre un ambiente dcontext è attivo
+
 **Plans**: 2 plans
 
 Plans:
+
 - [ ] 01-01-PLAN.md — Plugin contract + registry core (tracer: plugin.Run entrypoint, env.json schema, atomic write + flock, zero-env list render)
 - [ ] 01-02-PLAN.md — List reconcile live (dockerops pinned client SEC-03, contextops re-exec, status mapping, SIZE, golden tests)
 
 ### Phase 2: Create & Version Pairing
+
 **Goal**: L'utente crea ambienti dind funzionanti, sicuri per default (TLS ON, loopback), persistenti e appaiati alla versione del demone host; un create fallito non lascia orfani. Fase più grande: qui si decidono TLS/SAN/persistenza cert, allocazione porta per-ambiente e verifica/registrazione storage driver.
 **Depends on**: Phase 1
 **Requirements**: LIFE-01, LIFE-08, VER-01, SEC-02, STATE-03
 **Success Criteria** (what must be TRUE):
+
   1. `dcontext create <nome>` consegna un ambiente funzionante: container `dcontext-<nome>` (privileged, rete host), bind mount `~/.dcontext/environments/<nome>/` su `/var/lib/docker`, context `dcontext-<nome>`; `docker --context dcontext-<nome> info` riesce subito dopo il create (wait-ready con timeout)
   2. La versione dind è appaiata al demone host: rilevazione `ServerVersion()`, tag chain `<X.Y.Z>-dind` → `<X.Y>` → `<X>` con verifica manifest; tag risolto e digest registrati nello stato (mai `latest`)
   3. L'ambiente è sicuro per default: TLS ON con SAN localhost/127.0.0.1, certificati persistiti nel dir ambiente (sopravvivono ai restart), daemon esposto solo su `127.0.0.1:<porta allocata>`, context creato con cert paths
   4. Nomi fuori `[a-z0-9._-]` rifiutati con errore chiaro prima di qualunque mutazione di stato
   5. Un create fallito non lascia orfani: cleanup di container/context/dir parziali (write-ahead + rollback idempotente); verifica storage driver con warning
-**Plans**: 2 plans
+
+**Plans**: 1/2 plans executed
 
 Plans:
-- [ ] 02-01-PLAN.md — Foundation: name validation (LIFE-08), port allocation (D-20), version pairing detection (VER-01 tag chain + digest), env.json port/digest schema (D-34) — unit tests
+
+- [x] 02-01-PLAN.md — Foundation: name validation (LIFE-08), port allocation (D-20), version pairing detection (VER-01 tag chain + digest), env.json port/digest schema (D-34) — unit tests
 - [ ] 02-02-PLAN.md — Create orchestration: two-phase dind start, TLS wait-ready, pairing verify, write-ahead + rollback, e2e t-09..t-14, SUMMARY coverage
 
 ### Phase 3: Activate, Deactivate & Remove
+
 **Goal**: L'utente passa in modo affidabile tra ambiente e demone host (guardia env-var, restore del context precedente) e rimuove ambienti in sicurezza, inclusi quelli in stati parziali/rotti. Cuore del valore: lo switch che "funziona davvero", pattern Guard → Verify → Activate.
 **Depends on**: Phase 2
 **Requirements**: LIFE-02, LIFE-03, LIFE-05, SEC-01, STATE-04
 **Success Criteria** (what must be TRUE):
+
   1. `dcontext activate <nome>` avvia il container se fermo (wait-ready con timeout, log su crash), esegue `docker context use dcontext-<nome>`, salva `previousContext` nello stato e verifica `currentContext` rileggendo config.json; activate ripetuto subito dopo create funziona senza errori
   2. `dcontext deactivate <nome>` ripristina il context registrato all'attivazione (non `default`, non quello corrente) e ferma il container con graceful timeout
   3. `activate`/`deactivate` bloccano se `DOCKER_HOST`/`DOCKER_CONTEXT` sono settate: errore chiaro che elenca la variabile e l'istruzione `unset`, nessuna mutazione di stato
   4. `dcontext remove <nome>` blocca se l'ambiente è attivo; chiede conferma (o `--force`); ordine sicuro: stop → `docker context rm` → rimozione dir via helper container (file root-owned), con verifica dell'eliminazione
   5. Stati parziali/rotti recuperabili: `list` mostra `missing`/`partial` con hint di riparazione; `remove` gestisce ambienti rotti; deactivate dopo uno switch manuale dell'utente ripristina comunque il context dell'attivazione
+
 **Plans**: TBD
 
 Plans:
+
 - TBD (da pianificare con /gsd-plan-phase)
 
 ### Phase 4: Export, Import & Locking
+
 **Goal**: L'utente esporta/importa ambienti come singolo file tar.zstd consistente e sicuro (dind fermo, xattr/ACL preservate, anti tar-slip); comandi concorrenti non corrompono lo stato (flock globale + per-ambiente).
 **Depends on**: Phase 2 (riusa la logica di create; helper lock scaffoldato in Phase 1, enforcement pieno qui)
 **Requirements**: LIFE-06, LIFE-07, SEC-04, STATE-02
 **Success Criteria** (what must be TRUE):
+
   1. `dcontext export <nome>` produce `<nome>-<timestamp>.tar.zst` con dind fermo e tenuto fermo durante l'archiviazione, pipeline in streaming (niente buffer in memoria), scrittura su temp + rename atomico
   2. `dcontext import <file>` ripristina l'ambiente end-to-end: blocco se il nome esiste (salvo `--force`), estrazione in dir temp + swap atomico, avvio del daemon e context ricreato; rollback completo su fallimento
   3. Integrità e sicurezza dei dati: xattr/ACL preservate (PAX), validazione anti tar-slip su ogni entry, verifica archive (`zstd -t` + lista contenuti) prima di scrivere, check spazio libero
   4. Comandi concorrenti non corrompono lo stato: flock globale + per-ambiente non bloccante con errore "busy" chiaro
   5. Golden test di identità: create → pull immagine → export → destroy → import → immagini/container identici all'originale
+
 **Plans**: TBD
 
 Plans:
+
 - TBD (da pianificare con /gsd-plan-phase)
 
 ## Progress
@@ -89,6 +106,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Scaffold, Registry & List | TBD | Not started | - |
-| 2. Create & Version Pairing | TBD | Not started | - |
+| 2. Create & Version Pairing | 1/2 | In Progress|  |
 | 3. Activate, Deactivate & Remove | TBD | Not started | - |
 | 4. Export, Import & Locking | TBD | Not started | - |
