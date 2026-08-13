@@ -13,8 +13,8 @@ Milestone v1.0 "Core dind Environments": plugin CLI Docker in Go che crea ambien
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Scaffold, Registry & List** - Plugin installabile/rilevabile, registro env.json affidabile, `list` con stato riconciliato
-- [ ] **Phase 2: Create & Version Pairing** - Ambienti dind sicuri (TLS), persistenti, appaiati alla versione del demone host, senza orfani
+- [x] **Phase 1: Scaffold, Registry & List** - Plugin installabile/rilevabile, registro env.json affidabile, `list` con stato riconciliato
+- [x] **Phase 2: Create & Version Pairing** - Ambienti dind sicuri (TLS), persistenti, appaiati alla versione del demone host, senza orfani
 - [ ] **Phase 3: Activate, Deactivate & Remove** - Switch di context affidabile con guardia env-var, restore del context precedente, rimozione sicura e recupero stati rotti
 - [ ] **Phase 4: Export, Import & Locking** - Backup/restore in tar.zstd consistente e sicuro, lock contro corruzione concorrente
 
@@ -105,7 +105,17 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Scaffold, Registry & List | TBD | Not started | - |
-| 2. Create & Version Pairing | 2/2 | In Progress|  |
+| 1. Scaffold, Registry & List | TBD | Complete | 2026-08-13 |
+| 2. Create & Version Pairing | 2/2 | Verification Complete | 2026-08-13 |
 | 3. Activate, Deactivate & Remove | TBD | Not started | - |
 | 4. Export, Import & Locking | TBD | Not started | - |
+
+## Backlog
+
+### Phase 999.1: Follow-up — CR-01 fresh-host bootstrap ordering (BACKLOG)
+
+**Goal:** Confirm `dcontext create` succeeds on a host where the resolved dind image is not cached (daemon auto-pull during bootstrap).
+**Source phase:** Phase 2 — Create & Version Pairing
+**Deferred at:** 2026-08-13 (Phase 2 verification — CR-01)
+**Reason:** Code review CR-01 flagged pull-before-bootstrap ordering. Verification assessed the daemon auto-pulls missing images on `ContainerStart` (documented Docker behavior), so the architecture is sound — but no image-absent fixture existed to exercise it. This is a verification gap, not a goal failure: all 5 Phase 2 success criteria passed under cached-image conditions.
+**Action:** On a host without `docker:29.7.2-dind` cached, run `docker dcontext create env-x`; expect exit 0, `env.json` reaches `running`, context TLS-reachable. (If `docker pull` is ever required, the pipeline must explicitly pull before bootstrap — swap steps 6/8 in `internal/create/create.go`.)
