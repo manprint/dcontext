@@ -17,12 +17,21 @@ import (
 // RunOptions carries injectable lifecycle dependencies. Production callers wire
 // dockerops.Host and the context-store adapter; tests provide narrow fakes.
 type RunOptions struct {
-	Stderr io.Writer
-	Host   HostOps
-	Ctx    CtxOps
-	State  StateOps
-	Waiter Waiter
+	Stderr  io.Writer
+	Host    HostOps
+	Ctx     CtxOps
+	State   StateOps
+	Waiter  Waiter
+	Confirm ConfirmFunc
 }
+
+// RemoveConfirmationError is returned when normal removal is not explicitly
+// confirmed. Callers should use --force only when bypassing confirmation is
+// intentional.
+const RemoveConfirmationError = "remove cancelled: confirmation required; answer 'yes' or use --force"
+
+// ConfirmFunc authorizes destructive removal for a named environment.
+type ConfirmFunc func(name string) error
 
 // HostOps is the pinned host-daemon surface used by lifecycle operations.
 type HostOps interface {
@@ -101,6 +110,9 @@ func (o RunOptions) withDefaults() RunOptions {
 	}
 	if o.Waiter == nil {
 		o.Waiter = waiterFunc(create.WaitReady)
+	}
+	if o.Confirm == nil {
+		o.Confirm = func(string) error { return fmt.Errorf("%s", RemoveConfirmationError) }
 	}
 	return o
 }

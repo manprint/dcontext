@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -9,6 +13,8 @@ import (
 	"dcontext/internal/lifecycle"
 	"dcontext/internal/registry"
 )
+
+const removeConfirmationError = lifecycle.RemoveConfirmationError
 
 func newRemoveCommand() *cobra.Command {
 	var force bool
@@ -38,9 +44,25 @@ func newRemoveCommand() *cobra.Command {
 				Stderr: cmd.ErrOrStderr(),
 				Host:   host,
 				Ctx:    cliLifecycleCtxOps{},
+				Confirm: func(name string) error {
+					return confirmRemove(cmd.InOrStdin(), cmd.ErrOrStderr(), name)
+				},
 			})
 		},
 	}
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "force removal even if active or broken")
 	return cmd
+}
+
+func confirmRemove(in io.Reader, stderr io.Writer, name string) error {
+	fmt.Fprintf(stderr, "Remove environment '%s'? [y/N] ", name)
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil {
+		return errors.New(removeConfirmationError)
+	}
+	answer := strings.TrimSpace(line)
+	if !strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes") {
+		return errors.New(removeConfirmationError)
+	}
+	return nil
 }

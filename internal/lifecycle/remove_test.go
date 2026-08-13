@@ -17,7 +17,7 @@ func removeOptions(env registry.Env) (RunOptions, *lifecycleHostFake, *lifecycle
 	ctxOps := &lifecycleContextFake{current: "dcontext-demo", useErr: map[string]error{}}
 	state := &lifecycleStateFake{env: env}
 	var stderr strings.Builder
-	return RunOptions{Stderr: &stderr, Host: host, Ctx: ctxOps, State: state}, host, ctxOps, state, &stderr
+	return RunOptions{Stderr: &stderr, Host: host, Ctx: ctxOps, State: state, Confirm: func(string) error { return nil }}, host, ctxOps, state, &stderr
 }
 
 func TestRemoveForceStopsSwitchesRemovesDataAndWrites(t *testing.T) {
@@ -49,6 +49,49 @@ func TestRemoveForceStopsSwitchesRemovesDataAndWrites(t *testing.T) {
 	}
 	if state.env.Status != "removed" || !strings.Contains(stderr.String(), "removed") {
 		t.Fatalf("unexpected state/output: %+v %q", state.env, stderr.String())
+	}
+}
+
+func TestRemoveRequiresConfirmationBeforeMutation(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	envDir := filepath.Join(root, "demo")
+	if err := os.MkdirAll(filepath.Join(envDir, "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	opts, host, ctxOps, state, stderr := removeOptions(registry.Env{Name: "demo", Status: "stopped"})
+	host.state = dockerops.ContainerState{Exists: true, Running: false}
+	opts.Confirm = nil
+
+	err := Remove(context.Background(), root, "demo", false, opts)
+	if err == nil || err.Error() != RemoveConfirmationError {
+		t.Fatalf("expected exact confirmation error, got %v", err)
+	}
+	if len(host.stopCalls) != 0 || len(host.removeCalls) != 0 || len(host.removeDirCalls) != 0 || len(ctxOps.useCalls) != 0 || len(ctxOps.removeCalls) != 0 || len(state.writes) != 0 {
+		t.Fatalf("unconfirmed remove mutated resources: host=%+v ctx=%+v state=%+v", host, ctxOps, state)
+	}
+	if _, err := os.Stat(envDir); err != nil {
+		t.Fatalf("unconfirmed remove changed environment directory: %v", err)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("lifecycle confirmation should not emit a prompt: %q", stderr.String())
+	}
+}
+
+func TestRemoveForceSkipsConfirmationCallback(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	envDir := filepath.Join(root, "demo")
+	if err := os.MkdirAll(filepath.Join(envDir, "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	opts, _, _, _, _ := removeOptions(registry.Env{Name: "demo", Status: "stopped"})
+	opts.Confirm = func(string) error {
+		return errors.New("confirmation callback must not run for force")
+	}
+
+	if err := Remove(context.Background(), root, "demo", true, opts); err != nil {
+		t.Fatalf("force Remove failed: %v", err)
 	}
 }
 

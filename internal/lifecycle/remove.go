@@ -44,6 +44,11 @@ func Remove(ctx context.Context, root, name string, force bool, opts RunOptions)
 	if state.Running && !force {
 		return fmt.Errorf("environment '%s' is active — deactivate it first, or use --force", name)
 	}
+	if !force {
+		if err := opts.Confirm(name); err != nil {
+			return err
+		}
+	}
 	if state.Exists {
 		if err := opts.Host.StopContainer(ctx, ctxName, 10); err != nil {
 			return fmt.Errorf("stop container '%s': %w", ctxName, err)
