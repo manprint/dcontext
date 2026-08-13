@@ -1,0 +1,101 @@
+# Requirements: dcontext
+
+**Defined:** 2026-08-13
+**Core Value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
+
+## v1 Requirements
+
+Requisiti per milestone v1.0 "Core dind Environments". Ogni requisito mappa a una fase del roadmap.
+
+### Lifecycle
+
+- [ ] **LIFE-01**: User can create an environment with `dcontext create [name]` — container `docker:<ver>-dind` privileged, rete host, bind mount `~/.dcontext/environments/<name>/` su `/var/lib/docker`, context `dcontext-<name>`
+- [ ] **LIFE-02**: User can activate an environment with `dcontext activate [name]` — avvia il container se fermo (wait-ready con timeout), esegue `docker context use dcontext-<name>`, salva il context precedente nello stato
+- [ ] **LIFE-03**: User can deactivate an environment with `dcontext deactivate [name]` — ripristina il context precedente registrato all'attivazione (non `default`), ferma il container
+- [ ] **LIFE-04**: User can list environments with `dcontext list` — tabella con NAME, STATUS, ACTIVE (`*`), VERSION, IMAGE, SIZE, CREATED; supporta `--format table|json`, `-q`
+- [ ] **LIFE-05**: User can remove an environment with `dcontext remove [name]` — blocco se attivo, conferma (o `--force`), pulizia container + context + dir dati
+- [ ] **LIFE-06**: User can export an environment to tar.zstd (`dcontext export [name]`) — dind fermo, stream in Go puro, naming `<name>-<timestamp>.tar.zst`
+- [ ] **LIFE-07**: User can import an environment from tar.zstd (`dcontext import <file>`) — blocco su nome esistente salvo `--force`, rollback completo su fallimento
+- [ ] **LIFE-08**: User can give environments names validi `[a-z0-9._-]` — nomi invalidi rifiutati con errore chiaro
+
+### Versione
+
+- [ ] **VER-01**: User gets an environment whose dind version pairs with the host daemon — rilevazione `ServerVersion()` del demone host, tag chain `docker:<X.Y.Z>-dind` → `<X.Y>` → `<X>` con verifica manifest e digest registrato nello stato
+- [ ] **VER-02**: User on Docker CLI 27+ can install the plugin — metadata `SchemaVersion "0.1.0"`, binario `docker-dcontext` in `~/.docker/cli-plugins/`, entrypoint `plugin.Run`
+
+### Sicurezza
+
+- [ ] **SEC-01**: User cannot activate while `DOCKER_HOST`/`DOCKER_CONTEXT` are set — blocco con errore e istruzione `unset`
+- [ ] **SEC-02**: User gets a secure environment by default — TLS dind ON con SAN `127.0.0.1`, certificati persistiti (bind mount `/certs`), context con cert paths, daemon esposto solo su loopback
+- [ ] **SEC-03**: Plugin never operates on the wrong daemon — operazioni host via client pinnato a `unix:///var/run/docker.sock` (mai client ambientale che segue il context)
+- [ ] **SEC-04**: User data is safe on export/import — validazione anti tar-slip, verifica archive (`zstd -t` + lista contenuti), operazioni atomiche
+
+### Stato e Affidabilità
+
+- [ ] **STATE-01**: dcontext tracks per-environment state in `env.json` — previousContext, versione dind, createdAt, status; reconcile contro stato live (container/context) a ogni comando
+- [ ] **STATE-02**: Concurrent dcontext commands don't corrupt state — flock globale e per-ambiente
+- [ ] **STATE-03**: Failed partial create leaves no orphans — cleanup su fallimento (container senza context, dir orfana)
+- [ ] **STATE-04**: User can recover when environment is in partial/broken state — stati `missing`/`partial` visibili in list, remove gestisce stati rotti (helper container per dir root-owned)
+
+## v2 Requirements
+
+Rinviate a release future. Tracciate ma fuori dal roadmap corrente.
+
+### Lifecycle
+
+- **LIFE-09**: `--format json` completo su list
+- **LIFE-10**: `--image-version` override manuale della versione dind
+- **LIFE-11**: sha256 sidecar per export/import
+- **LIFE-12**: Completion shell per il plugin
+- **LIFE-13**: `--keep-running` su export (no stop del dind)
+- **LIFE-14**: Warning storage driver `vfs` (fallback su fs non compatibili)
+
+## Out of Scope
+
+Esclusi esplicitamente. Documentati per prevenire scope creep.
+
+| Feature | Reason |
+|---------|--------|
+| Supporto macOS / Windows | Linux only — socket unix, no Docker Desktop |
+| dind rootless | Si usa `docker:dind` ufficiale (privileged) |
+| Cluster multi-host / orchestrazione remota | Fuori dal valore core |
+| Web UI o interfaccia grafica | CLI plugin, niente dashboard |
+| Eval/wrapper di shell | Un plugin non può esportare env nella shell padre |
+| Scrittura manuale `~/.docker/contexts/` o `config.json` | Formato non documentato, rompe il puntatore al demone |
+| Named volume | Rompe export come tar di una dir |
+| Pruning automatico ambienti | Mai cancellare dati senza richiesta esplicita |
+| docker/go-sdk/context sul path critico | WIP pre-1.0, API instabile |
+
+## Traceability
+
+Popolata durante la creazione del roadmap.
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| LIFE-01 | — | Pending |
+| LIFE-02 | — | Pending |
+| LIFE-03 | — | Pending |
+| LIFE-04 | — | Pending |
+| LIFE-05 | — | Pending |
+| LIFE-06 | — | Pending |
+| LIFE-07 | — | Pending |
+| LIFE-08 | — | Pending |
+| VER-01 | — | Pending |
+| VER-02 | — | Pending |
+| SEC-01 | — | Pending |
+| SEC-02 | — | Pending |
+| SEC-03 | — | Pending |
+| SEC-04 | — | Pending |
+| STATE-01 | — | Pending |
+| STATE-02 | — | Pending |
+| STATE-03 | — | Pending |
+| STATE-04 | — | Pending |
+
+**Coverage:**
+- v1 requirements: 18 total
+- Mapped to phases: 0
+- Unmapped: 18 ⚠️
+
+---
+*Requirements defined: 2026-08-13*
+*Last updated: 2026-08-13 after milestone v1.0 start*
