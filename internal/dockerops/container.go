@@ -2,6 +2,7 @@ package dockerops
 
 import (
 	"context"
+	"regexp"
 
 	"github.com/moby/moby/client"
 )
@@ -22,10 +23,16 @@ type ContainerState struct {
 // ContainerByName looks up a container by exact name on the host daemon.
 //
 // The name filter matches exact names; zero results mean the container does
-// not exist and yield a zero-value state without error (verified live). The
-// container name derivation (dcontext-<name>, A6) is caller-provided.
+// not exist and yield a zero-value state without error. The container name
+// derivation (dcontext-<name>, A6) is caller-provided.
+//
+// NOTE: docker's `name` filter is a PREFIX match (verified live: filter
+// "dcontext-a" also matches "dcontext-a-bootstrap"), so the filter uses an
+// anchored regex on the API name (containers are stored as "/<name>") — a
+// plain name filter would false-positive on name-colliding siblings and make
+// the create pre-check (D-31) wrong.
 func ContainerByName(ctx context.Context, c *client.Client, name string) (ContainerState, error) {
-	f := make(client.Filters).Add("name", name)
+	f := make(client.Filters).Add("name", "^/"+regexp.QuoteMeta(name)+"$")
 	res, err := c.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
 	if err != nil {
 		return ContainerState{}, err
