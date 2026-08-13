@@ -10,10 +10,14 @@ for var in DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH; do
     DOCKER_TLS_VERIFY) value="1" ;;
     DOCKER_CERT_PATH) value="/tmp/certs" ;;
   esac
-  out="$(env "${var}=${value}" docker dcontext remove "${ID}" --force 2>&1)"
-  rc=$?
-  [ "${rc}" -ne 0 ] || fail "${ID}" "${var} remove was not blocked"
-  assert_contains "${out}" "${var}" "${ID} ${var} error"
+  for command in activate deactivate remove; do
+    args=("${command}" "${ID}")
+    [ "${command}" = remove ] && args+=(--force)
+    out="$(env "${var}=${value}" docker dcontext "${args[@]}" 2>&1)"
+    rc=$?
+    [ "${rc}" -ne 0 ] || fail "${ID}" "${var} ${command} was not blocked"
+    assert_contains "${out}" "${var}" "${ID} ${var} ${command} error"
+  done
 done
 
 out="$(DOCKER_HOST=unix:///tmp/override.sock docker dcontext list 2>&1)"
