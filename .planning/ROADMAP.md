@@ -53,12 +53,12 @@ Plans:
   4. Nomi fuori `[a-z0-9._-]` rifiutati con errore chiaro prima di qualunque mutazione di stato
   5. Un create fallito non lascia orfani: cleanup di container/context/dir parziali (write-ahead + rollback idempotente); verifica storage driver con warning
 
-**Plans**: 1/2 plans executed
+**Plans**: 2/2 plans executed
 
 Plans:
 
 - [x] 02-01-PLAN.md — Foundation: name validation (LIFE-08), port allocation (D-20), version pairing detection (VER-01 tag chain + digest), env.json port/digest schema (D-34) — unit tests
-- [ ] 02-02-PLAN.md — Create orchestration: two-phase dind start, TLS wait-ready, pairing verify, write-ahead + rollback, e2e t-09..t-14, SUMMARY coverage
+- [x] 02-02-PLAN.md — Create orchestration: two-phase dind start, TLS wait-ready, pairing verify, write-ahead + rollback, e2e t-09..t-14, SUMMARY coverage
 
 ### Phase 3: Activate, Deactivate & Remove
 
@@ -106,6 +106,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Scaffold, Registry & List | TBD | Not started | - |
-| 2. Create & Version Pairing | 1/2 | In Progress|  |
+| 2. Create & Version Pairing | 2/2 | In Progress|  |
 | 3. Activate, Deactivate & Remove | TBD | Not started | - |
 | 4. Export, Import & Locking | TBD | Not started | - |
