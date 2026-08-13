@@ -72,30 +72,30 @@ Popolata durante la creazione del roadmap.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| LIFE-01 | — | Pending |
-| LIFE-02 | — | Pending |
-| LIFE-03 | — | Pending |
-| LIFE-04 | — | Pending |
-| LIFE-05 | — | Pending |
-| LIFE-06 | — | Pending |
-| LIFE-07 | — | Pending |
-| LIFE-08 | — | Pending |
-| VER-01 | — | Pending |
-| VER-02 | — | Pending |
-| SEC-01 | — | Pending |
-| SEC-02 | — | Pending |
-| SEC-03 | — | Pending |
-| SEC-04 | — | Pending |
-| STATE-01 | — | Pending |
-| STATE-02 | — | Pending |
-| STATE-03 | — | Pending |
-| STATE-04 | — | Pending |
+| LIFE-01 | Phase 2 | Pending |
+| LIFE-02 | Phase 3 | Pending |
+| LIFE-03 | Phase 3 | Pending |
+| LIFE-04 | Phase 1 | Pending |
+| LIFE-05 | Phase 3 | Pending |
+| LIFE-06 | Phase 4 | Pending |
+| LIFE-07 | Phase 4 | Pending |
+| LIFE-08 | Phase 2 | Pending |
+| VER-01 | Phase 2 | Pending |
+| VER-02 | Phase 1 | Pending |
+| SEC-01 | Phase 3 | Pending |
+| SEC-02 | Phase 2 | Pending |
+| SEC-03 | Phase 1 | Pending |
+| SEC-04 | Phase 4 | Pending |
+| STATE-01 | Phase 1 | Pending |
+| STATE-02 | Phase 4 | Pending |
+| STATE-03 | Phase 2 | Pending |
+| STATE-04 | Phase 3 | Pending |
 
 **Coverage:**
 - v1 requirements: 18 total
-- Mapped to phases: 0
-- Unmapped: 18 ⚠️
+- Mapped to phases: 18
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-08-13*
-*Last updated: 2026-08-13 after milestone v1.0 start*
+*Last updated: 2026-08-13 after roadmap creation*
