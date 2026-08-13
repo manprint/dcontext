@@ -17,7 +17,7 @@ affects: [04-02 archive export, 04-03 import, STATE-02]
 actuals:
   tokens: 6051
   tasks: 3
-  commits: 5
+  commits: 6
 
 tech-stack:
   added: []
@@ -214,6 +214,7 @@ status: complete
 ## Issues Encountered
 
 - Initial targeted test invocation exposed unsupported `--force` arguments on create/activate/deactivate test commands; tests were corrected to use only remove's existing flag. Full suite then passed.
+- Initial `state.advance-plan` could not parse legacy STATE.md because `Current Plan` and `Total Plans in Phase` fields were absent; GSD state handlers restored the canonical plan position before advancing metadata.
 - Pre-existing unrelated worktree changes were preserved and not staged.
 
 ## Checkpoint Outcome
