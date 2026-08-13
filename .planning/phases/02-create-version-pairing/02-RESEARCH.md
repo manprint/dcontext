@@ -431,7 +431,7 @@ docker context create dcontext-<name> \
 | A6 | `dcontext-<name>-bootstrap` container naming is safe w.r.t. list/scan (exact-name matching, Phase 1) and UAT pre-flight (`dcontext-*` filter catches leaks — GOOD) | Pattern 1, Test Strategy | If Phase 1 list ever prefix-scans, bootstrap containers would need exclusion |
 | A7 | The `dctx-dbg` container on this host (alpine, created 2026-08-13T10:10, exited) is not a dcontext resource (prefix `dctx-`, not `dcontext-`) and does not block UAT pre-flight | Environment Availability | If it were a leftover from earlier development, it is harmless to Phase 2; flagged for user awareness only |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Bootstrap container mechanism vs locked decision wording (needs user confirmation)**
    - What we know: D-22 mandates official-entrypoint cert auto-gen with `DOCKER_TLS_CERTDIR=<env>/certs`; D-20 mandates the daemon bind the allocated port; host networking is locked; the official entrypoint hardcodes `0.0.0.0:2376` — these four constraints cannot be satisfied by a single default-entrypoint container (verified live).

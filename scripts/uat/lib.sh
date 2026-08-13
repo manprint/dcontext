@@ -22,6 +22,7 @@ assert_not_contains() { case "${1}" in *"${2}"*) fail "${3}" "unexpected '${2}' 
 assert_json() { printf '%s' "${1}" | jq -e . >/dev/null 2>&1 || fail "${3}" "invalid json: ${1}"; }
 
 need_jq() { command -v jq >/dev/null 2>&1 || fail "${1}" "jq not installed"; }
+need_curl() { command -v curl >/dev/null 2>&1 || fail "${1}" "curl not installed"; }
 
 # Exit 77 = skipped (runner records status: unknown; never auto-passes).
 need_daemon() {
