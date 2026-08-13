@@ -36,6 +36,10 @@ func AcquireMutationLocks(stateRoot string, names ...string) (*MutationLocks, er
 		_ = global.Close()
 		return nil, ErrRegistryBusy
 	}
+	if err := secureLockPath(global.Path()); err != nil {
+		_ = global.Unlock()
+		return nil, err
+	}
 	if err := ensureLocksRoot(stateRoot); err != nil {
 		_ = global.Unlock()
 		return nil, err
@@ -66,6 +70,11 @@ func AcquireMutationLocks(stateRoot string, names ...string) (*MutationLocks, er
 			_ = lock.Close()
 			release()
 			return nil, fmt.Errorf("environment '%s' is busy", name)
+		}
+		if err := secureLockPath(lock.Path()); err != nil {
+			_ = lock.Unlock()
+			release()
+			return nil, err
 		}
 		locks = append(locks, lock)
 	}
@@ -111,6 +120,13 @@ func ensureLocksRoot(stateRoot string) error {
 	}
 	if err := os.Chmod(locksRoot, 0o700); err != nil {
 		return fmt.Errorf("secure lock root: %w", err)
+	}
+	return nil
+}
+
+func secureLockPath(path string) error {
+	if err := os.Chmod(path, 0o600); err != nil {
+		return fmt.Errorf("secure lock file: %w", err)
 	}
 	return nil
 }

@@ -45,6 +45,28 @@ func TestAcquireMutationLocksCreatesExactParentsAndModes(t *testing.T) {
 	}
 }
 
+func TestAcquireMutationLocksRepairsExistingLockFileMode(t *testing.T) {
+	stateRoot := t.TempDir()
+	if err := ensureStateRoot(stateRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateRoot, ".lock"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	locks, err := AcquireMutationLocks(stateRoot, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locks.Unlock()
+	info, err := os.Stat(filepath.Join(stateRoot, ".lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Fatalf("existing global lock mode = %o, want 600", got)
+	}
+}
+
 func TestAcquireMutationLocksRejectsBusyEnvironmentAndCleansPartialLocks(t *testing.T) {
 	stateRoot := t.TempDir()
 	held, err := AcquireMutationLocks(stateRoot, "zeta")
