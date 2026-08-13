@@ -160,6 +160,21 @@ func TestActivateAlreadyRunningAndCurrentIsNoOp(t *testing.T) {
 	}
 }
 
+func TestActivateRejectsRunningContainerWithStaleState(t *testing.T) {
+	clearLifecycleEnv(t)
+	opts, host, ctxOps, state, waiter, _ := activateOptions(registry.Env{Status: "stopped", Port: 23999})
+	host.state.Running = true
+	ctxOps.current = "dcontext-demo"
+
+	err := Activate(context.Background(), t.TempDir(), "demo", opts)
+	if err == nil || !strings.Contains(err.Error(), "inconsistent state") {
+		t.Fatalf("expected inconsistent-state error, got %v", err)
+	}
+	if len(host.startCalls) != 0 || waiter.calls != 0 || len(ctxOps.useCalls) != 0 || len(state.writes) != 0 {
+		t.Fatalf("stale-state activate mutated resources: starts=%v waits=%d uses=%v writes=%d", host.startCalls, waiter.calls, ctxOps.useCalls, len(state.writes))
+	}
+}
+
 func TestActivate_FailAt(t *testing.T) {
 	clearLifecycleEnv(t)
 	tests := []struct {

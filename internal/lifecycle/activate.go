@@ -33,12 +33,12 @@ func Activate(ctx context.Context, root, name string, opts RunOptions) error {
 	if err != nil {
 		return fmt.Errorf("read current context: %w", err)
 	}
+	if state.Running && env.Status != "running" {
+		return fmt.Errorf("environment '%s' has inconsistent state: container is running but env.json status is %q", name, env.Status)
+	}
 	if state.Running && current == ctxName {
 		fmt.Fprintf(opts.Stderr, "environment '%s' already active\n", name)
 		return nil
-	}
-	if state.Running && env.Status != "running" {
-		return fmt.Errorf("environment '%s' has inconsistent state: container is running but env.json status is %q", name, env.Status)
 	}
 
 	// Capture activation-time context only on the first activation. Empty means
