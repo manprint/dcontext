@@ -6,20 +6,20 @@ import (
 )
 
 // name63 is a 63-char name: exactly the docker container-name limit (D-32).
-const name63 = "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789a"
+var name63 = strings.Repeat("a", 63)
 
 // name64 is one char over the limit.
-const name64 = "abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789ab"
+var name64 = strings.Repeat("a", 64)
 
 // TestValidateNameValid: every accepted class passes with nil.
 func TestValidateNameValid(t *testing.T) {
 	valid := []string{
-		"a",                    // single char
-		"name.with-dot_under",  // all allowed punctuation
-		"12345",                // digits only
-		name63,                 // exact 63-char boundary
-		"-leading-hyphen-ok",   // allowed chars; prefix ban is only for "dcontext-"
-		"..",                   // allowed chars, no length constraint beyond 63
+		"a",                   // single char
+		"name.with-dot_under", // all allowed punctuation
+		"12345",               // digits only
+		name63,                // exact 63-char boundary
+		"-leading-hyphen-ok",  // allowed chars; prefix ban is only for "dcontext-"
+		"..",                  // allowed chars, no length constraint beyond 63
 	}
 	for _, name := range valid {
 		if err := ValidateName(name); err != nil {
