@@ -26,7 +26,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Success Criteria** (what must be TRUE):
   1. Utente installa il plugin: binario `docker-dcontext` in `~/.docker/cli-plugins/` con mode 0755; `docker help` elenca dcontext; `docker info` non segnala plugin invalidi
   2. Contratto metadata valido: il subcomando nascosto emette JSON puro (SchemaVersion "0.1.0", Vendor); log e diagnosi su stderr, stdout riservato all'output dei comandi (script-safe con `--format`)
-  3. `dcontext list` mostra NAME, STATUS, ACTIVE (`*`), VERSION, IMAGE, SIZE, CREATED con `--format table|json` e `-q`; funziona con zero ambienti, con ambienti fermi (dimensione da cache) e con ambienti il cui container/context è stato rimosso esternamente (stato riconciliato + hint di riparazione)
+  3. `dcontext list` mostra NAME, STATUS, ACTIVE (`*`), VERSION, IMAGE, SIZE, CREATED con `--format table|json` e `-q`; funziona con zero ambienti, con ambienti fermi (SIZE `-` per fermi) e con ambienti il cui container/context è stato rimosso esternamente (stato riconciliato + hint di riparazione)
   4. Lo stato è autorevole: env.json scritto atomicamente (temp+rename); ogni comando riconcilia metadati vs container/context live; stato mancante o corrotto gestito senza crash
   5. Tutte le operazioni host passano dal client esplicito pinnato a `unix:///var/run/docker.sock` (mai il client ambientale che segue il context corrente): `list` e reconcile funzionano anche mentre un ambiente dcontext è attivo
 **Plans**: 2 plans
