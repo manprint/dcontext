@@ -1,20 +1,139 @@
 package registry
 
 import (
+	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/gofrs/flock"
 )
 
-// AcquireGlobalLock returns an exclusive flock on <root>/.lock, i.e.
-// ~/.dcontext/.lock (D-05). Phase 1 has no mutating command, so there are no
-// callers yet — enforcement lands in Phase 4 (STATE-02). Reads never lock;
-// this helper is only for state-mutating commands. Lock() blocks until the
-// lock is acquired; the busy-UX TryLock distinction is a Phase 4 concern.
+var ErrRegistryBusy = errors.New("registry is busy")
+
+// AcquireGlobalLock is retained for callers outside the Phase 4 adapter while
+// they migrate to AcquireMutationLocks. New mutators must not use it.
 func AcquireGlobalLock(root string) (*flock.Flock, error) {
-	l := flock.New(filepath.Join(root, ".lock"))
+	if err := ensureLockParents(root); err != nil {
+		return nil, err
+	}
+	l := flock.New(filepath.Join(root, ".lock"), flock.SetPermissions(0o600))
 	if err := l.Lock(); err != nil {
+		_ = l.Close()
 		return nil, err
 	}
 	return l, nil
+}
+
+// MutationLocks owns the nonblocking per-environment locks for one mutation.
+// The global reservation is intentionally not retained after construction.
+type MutationLocks struct {
+	locks []*flock.Flock
+}
+
+// AcquireMutationLocks reserves the registry briefly, then retains sorted
+// per-environment locks for the caller's long-running mutation. It creates only
+// stateRoot and stateRoot/locks; the environments root is owned by callers.
+func AcquireMutationLocks(stateRoot string, names ...string) (*MutationLocks, error) {
+	if err := ensureLockParents(stateRoot); err != nil {
+		return nil, err
+	}
+
+	global := flock.New(filepath.Join(stateRoot, ".lock"), flock.SetPermissions(0o600))
+	ok, err := global.TryLock()
+	if err != nil {
+		_ = global.Close()
+		return nil, err
+	}
+	if !ok {
+		_ = global.Close()
+		return nil, ErrRegistryBusy
+	}
+
+	ordered, err := uniqueSortedLockNames(names)
+	if err != nil {
+		_ = global.Unlock()
+		return nil, err
+	}
+
+	locks := make([]*flock.Flock, 0, len(ordered))
+	release := func() {
+		for i := len(locks) - 1; i >= 0; i-- {
+			_ = locks[i].Unlock()
+		}
+		_ = global.Unlock()
+	}
+	for _, name := range ordered {
+		lock := flock.New(filepath.Join(stateRoot, "locks", name+".lock"), flock.SetPermissions(0o600))
+		ok, err := lock.TryLock()
+		if err != nil {
+			_ = lock.Close()
+			release()
+			return nil, err
+		}
+		if !ok {
+			_ = lock.Close()
+			release()
+			return nil, fmt.Errorf("environment '%s' is busy", name)
+		}
+		locks = append(locks, lock)
+	}
+
+	if err := global.Unlock(); err != nil {
+		for i := len(locks) - 1; i >= 0; i-- {
+			_ = locks[i].Unlock()
+		}
+		return nil, err
+	}
+	return &MutationLocks{locks: locks}, nil
+}
+
+// Unlock releases per-environment locks in reverse acquisition order.
+func (l *MutationLocks) Unlock() error {
+	if l == nil {
+		return nil
+	}
+	var firstErr error
+	for i := len(l.locks) - 1; i >= 0; i-- {
+		if err := l.locks[i].Unlock(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	l.locks = nil
+	return firstErr
+}
+
+func ensureLockParents(stateRoot string) error {
+	if err := os.MkdirAll(stateRoot, 0o700); err != nil {
+		return fmt.Errorf("create state root: %w", err)
+	}
+	if err := os.Chmod(stateRoot, 0o700); err != nil {
+		return fmt.Errorf("secure state root: %w", err)
+	}
+	locksRoot := filepath.Join(stateRoot, "locks")
+	if err := os.MkdirAll(locksRoot, 0o700); err != nil {
+		return fmt.Errorf("create lock root: %w", err)
+	}
+	if err := os.Chmod(locksRoot, 0o700); err != nil {
+		return fmt.Errorf("secure lock root: %w", err)
+	}
+	return nil
+}
+
+func uniqueSortedLockNames(names []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(names))
+	ordered := make([]string, 0, len(names))
+	for _, name := range names {
+		if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
+			return nil, fmt.Errorf("invalid environment lock name %q", name)
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		ordered = append(ordered, name)
+	}
+	sort.Strings(ordered)
+	return ordered, nil
 }
