@@ -152,6 +152,9 @@ func TestRemoveFailureInjectionPreservesOrdering(t *testing.T) {
 			if tc.name != "data" && tc.name != "write" && (len(host.removeDirCalls) != 0 || len(state.writes) != 0) {
 				t.Fatalf("failure crossed teardown boundary: dirs=%v writes=%d", host.removeDirCalls, len(state.writes))
 			}
+			if tc.name == "data" && len(state.writes) != 0 {
+				t.Fatalf("data cleanup failure must preserve state: writes=%d", len(state.writes))
+			}
 		})
 	}
 }
