@@ -48,6 +48,8 @@ patterns-established:
   - "Busy contention returns exact environment '<name>' is busy without host construction or environment-root mutation."
 
 requirements-completed: [STATE-02]
+# STATE-02 is shared with 04-04; global REQUIREMENTS.md remains pending until
+# every declaring plan completes, per the shared-ID gate.
 
 coverage:
   - id: LOCK-API
@@ -223,6 +225,7 @@ Task 3 provenance checkpoint approved. No zstd module was installed and Plan 04-
 - **Automated checkpoint verification:** `test -f go.mod && go version` — PASS (`go1.26.1 linux/amd64`).
 - **Human approval:** Received from user in continuation request: `github.com/klauspost/compress` v1.19.2 provenance approved.
 - **Approved dependency:** `github.com/klauspost/compress` v1.19.2.
+- **Shared requirement note:** `requirements.ready-ids` correctly reports STATE-02 blocked by sibling plan 04-04; REQUIREMENTS.md remains pending globally.
 
 ## Known Stubs
 
@@ -230,7 +233,7 @@ None in files created or modified by this plan.
 
 ## Next Phase Readiness
 
-Tasks 1–2 are committed and verified; provenance gate is approved. Plan 04-02 may now install the approved dependency, but was intentionally not executed in this continuation.
+Tasks 1–2 are committed and verified; provenance gate is approved. Plan 04-02 may now install the approved dependency, but was intentionally not executed in this continuation. STATE-02 remains globally pending until sibling plan 04-04 completes.
 
 ## Self-Check: PASSED
 

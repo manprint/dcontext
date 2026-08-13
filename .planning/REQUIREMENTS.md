@@ -33,7 +33,7 @@ Requisiti per milestone v1.0 "Core dind Environments". Ogni requisito mappa a un
 ### Stato e Affidabilità
 
 - [ ] **STATE-01**: dcontext tracks per-environment state in `env.json` — previousContext, versione dind, createdAt, status; reconcile contro stato live (container/context) a ogni comando
-- [x] **STATE-02**: Concurrent dcontext commands don't corrupt state — flock globale e per-ambiente
+- [ ] **STATE-02**: Concurrent dcontext commands don't corrupt state — flock globale e per-ambiente
 - [ ] **STATE-03**: Failed partial create leaves no orphans — cleanup su fallimento (container senza context, dir orfana)
 - [x] **STATE-04**: User can recover when environment is in partial/broken state — stati `missing`/`partial` visibili in list, remove gestisce stati rotti (helper container per dir root-owned)
 
@@ -87,7 +87,7 @@ Popolata durante la creazione del roadmap.
 | SEC-03 | Phase 1 | Pending |
 | SEC-04 | Phase 4 | Pending |
 | STATE-01 | Phase 1 | Pending |
-| STATE-02 | Phase 4 | Complete |
+| STATE-02 | Phase 4 | Gaps Found |
 | STATE-03 | Phase 2 | Pending |
 | STATE-04 | Phase 3 | Complete |
 
