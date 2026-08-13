@@ -1,9 +1,9 @@
 ---
 status: complete
 phase: 03-activate-deactivate-remove
-source: [03-01-SUMMARY.md, 03-02-SUMMARY.md]
+source: [03-01-SUMMARY.md, 03-02-SUMMARY.md, 03-03-SUMMARY.md]
 started: 2026-08-13T19:19:41Z
-updated: 2026-08-13T19:24:00Z
+updated: 2026-08-13T19:44:37Z
 ---
 
 ## Current Test
@@ -78,18 +78,27 @@ result: pass
 source: automated
 coverage_id: D4 / D5
 
+### 12. Remove confirmation contract
+expected: t-21 prompts on stderr for normal stopped-environment removal; only trimmed, case-insensitive `y`/`yes` confirms. Negative and EOF input exit non-zero without changing container, context, data directory, or env.json. Affirmative input completes ordered cleanup, and `--force` succeeds with stdin closed without prompting.
+result: pass
+source: automated
+coverage_id: D7
+
 ## Automated Checks
 
 - `go build ./...` — pass
 - `go vet ./...` — pass
 - `go test ./... -count=1` — pass
 - `bash scripts/uat/run.sh` — pass: t-01 through t-20, host-clean
+- `bash scripts/uat/t-21-remove-confirmation.sh` — pass: negative, EOF, affirmative, force, host-clean
+- `bash scripts/uat/run.sh` — pass: t-01 through t-21, host-clean
+- `make test-all` — pass: Go tests, full UAT, vet
 - Playwright-MCP/UI checks — unavailable; Phase 3 has no UI-SPEC or frontend surface
 
 ## Summary
 
-total: 11
-passed: 11
+total: 12
+passed: 12
 issues: 0
 pending: 0
 skipped: 0
