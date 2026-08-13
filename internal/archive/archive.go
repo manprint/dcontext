@@ -317,7 +317,8 @@ func headerFor(name, archiveName string, info os.FileInfo, hardlink *string) (*t
 // Inspect fully consumes one zstd/tar stream and performs all validation
 // without touching the filesystem.
 func Inspect(in io.Reader) (Inspection, error) {
-	dec, err := zstd.NewReader(in)
+	rawHash := sha256.New()
+	dec, err := zstd.NewReader(io.TeeReader(in, rawHash))
 	if err != nil {
 		return Inspection{}, fmt.Errorf("archive invalid: create zstd decoder: %w", err)
 	}
@@ -368,6 +369,9 @@ func Inspect(in io.Reader) (Inspection, error) {
 			}
 		}
 	}
+	if _, err := io.Copy(io.Discard, dec); err != nil {
+		return Inspection{}, fmt.Errorf("archive invalid: zstd stream: %w", err)
+	}
 	if result.RootName == "" {
 		return Inspection{}, fmt.Errorf("archive invalid: missing environment root")
 	}
@@ -383,8 +387,7 @@ func Inspect(in io.Reader) (Inspection, error) {
 	if err := validateEnv(result.Env, result.RootName); err != nil {
 		return Inspection{}, err
 	}
-	hash := sha256.Sum256(envData)
-	result.ArchiveIdentity = hex.EncodeToString(hash[:])
+	result.ArchiveIdentity = hex.EncodeToString(rawHash.Sum(nil))
 	result.Required.Total, err = sumRequirement(result.Required)
 	if err != nil {
 		return Inspection{}, err
@@ -533,10 +536,10 @@ func accountHeader(req *ByteRequirement, h *tar.Header) error {
 }
 
 func paxRecordSize(key, value string) int64 {
-	base := len(key) + len(value) + 3 // '=' + newline + at least one length digit
+	base := len(key) + len(value) + 3 // space + '=' + newline + one length digit
 	length := base
 	for {
-		next := len(key) + len(value) + 2 + len(fmt.Sprint(length))
+		next := len(key) + len(value) + 3 + len(fmt.Sprint(length))
 		if next == length {
 			return int64(next)
 		}
@@ -662,6 +665,7 @@ func extractPass(in io.Reader, stageDir string, inspection Inspection) error {
 		}
 		seen[h.Name] = entryInfo{typ: h.Typeflag}
 		if h.Name == inspection.RootName+"/" {
+			directories = append(directories, cloneHeader(h))
 			continue
 		}
 		rel := strings.TrimPrefix(h.Name, inspection.RootName+"/")
@@ -720,8 +724,15 @@ func extractPass(in io.Reader, stageDir string, inspection Inspection) error {
 	}
 	for i := len(directories) - 1; i >= 0; i-- {
 		h := directories[i]
-		rel := strings.TrimPrefix(strings.TrimSuffix(h.Name, "/"), inspection.RootName+"/")
-		if err := applyMetadata(filepath.Join(stageDir, rel), h); err != nil {
+		rel := ""
+		if h.Name != inspection.RootName+"/" {
+			rel = strings.TrimPrefix(strings.TrimSuffix(h.Name, "/"), inspection.RootName+"/")
+		}
+		metadataPath := stageDir
+		if rel != "" {
+			metadataPath = filepath.Join(stageDir, rel)
+		}
+		if err := applyMetadata(metadataPath, h); err != nil {
 			return err
 		}
 	}
