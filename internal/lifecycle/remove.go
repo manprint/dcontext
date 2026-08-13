@@ -48,6 +48,9 @@ func Remove(ctx context.Context, root, name string, force bool, opts RunOptions)
 		if err := opts.Host.StopContainer(ctx, ctxName, 10); err != nil {
 			return fmt.Errorf("stop container '%s': %w", ctxName, err)
 		}
+		if err := opts.Host.RemoveContainer(ctx, ctxName); err != nil {
+			return fmt.Errorf("remove container '%s': %w", ctxName, err)
+		}
 	}
 
 	current, err := opts.Ctx.Current()

@@ -29,6 +29,7 @@ type HostOps interface {
 	ContainerState(ctx context.Context, name string) (dockerops.ContainerState, error)
 	StartContainer(ctx context.Context, name string) error
 	StopContainer(ctx context.Context, name string, timeoutSec int) error
+	RemoveContainer(ctx context.Context, name string) error
 	RemoveDataDir(ctx context.Context, path string) error
 }
 

@@ -18,11 +18,13 @@ type lifecycleHostFake struct {
 	startErr       error
 	stopErr        error
 	removeDirErr   error
+	removeErr      error
 	stateCalls     []string
 	startCalls     []string
 	stopCalls      []string
 	stopTimeout    []int
 	removeDirCalls []string
+	removeCalls    []string
 }
 
 func (f *lifecycleHostFake) ContainerState(_ context.Context, name string) (dockerops.ContainerState, error) {
@@ -53,6 +55,11 @@ func (f *lifecycleHostFake) RemoveDataDir(_ context.Context, path string) error 
 		_ = os.RemoveAll(filepath.Join(path, child))
 	}
 	return f.removeDirErr
+}
+
+func (f *lifecycleHostFake) RemoveContainer(_ context.Context, name string) error {
+	f.removeCalls = append(f.removeCalls, name)
+	return f.removeErr
 }
 
 type lifecycleContextFake struct {

@@ -35,6 +35,9 @@ func TestRemoveForceStopsSwitchesRemovesDataAndWrites(t *testing.T) {
 	if len(host.stopCalls) != 1 || host.stopTimeout[0] != 10 {
 		t.Fatalf("unexpected stop calls: %v/%v", host.stopCalls, host.stopTimeout)
 	}
+	if got := strings.Join(host.removeCalls, ","); got != "dcontext-demo" {
+		t.Fatalf("unexpected container remove calls: %q", got)
+	}
 	if got := strings.Join(ctxOps.useCalls, ","); got != "default" {
 		t.Fatalf("unexpected context switch calls: %q", got)
 	}
@@ -57,7 +60,7 @@ func TestRemoveRunningWithoutForceBlocksBeforeMutation(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "use --force") {
 		t.Fatalf("expected active-environment guard, got %v", err)
 	}
-	if len(host.stopCalls) != 0 || len(ctxOps.useCalls) != 0 || len(ctxOps.removeCalls) != 0 || len(host.removeDirCalls) != 0 || len(state.writes) != 0 {
+	if len(host.stopCalls) != 0 || len(host.removeCalls) != 0 || len(ctxOps.useCalls) != 0 || len(ctxOps.removeCalls) != 0 || len(host.removeDirCalls) != 0 || len(state.writes) != 0 {
 		t.Fatalf("blocked remove mutated resources: host=%+v ctx=%+v state=%+v", host, ctxOps, state)
 	}
 }
@@ -112,6 +115,9 @@ func TestRemoveFailureInjectionPreservesOrdering(t *testing.T) {
 		{name: "stop", setup: func(h *lifecycleHostFake, _ *lifecycleContextFake, _ *lifecycleStateFake) {
 			h.stopErr = errors.New("stop")
 		}, want: "stop container"},
+		{name: "container-remove", setup: func(h *lifecycleHostFake, _ *lifecycleContextFake, _ *lifecycleStateFake) {
+			h.removeErr = errors.New("remove container")
+		}, want: "remove container"},
 		{name: "current", setup: func(_ *lifecycleHostFake, c *lifecycleContextFake, _ *lifecycleStateFake) {
 			c.currentErr = errors.New("current")
 		}, want: "read current context"},
