@@ -15,7 +15,7 @@ affects: [04-03 validated import, 04-04 automated UAT]
 actuals:
   tokens: 35000
   tasks: 2
-  commits: 6
+  commits: 7
 tech-stack:
   added: [github.com/klauspost/compress v1.19.2]
   patterns: [streaming archive/tar PAX over zstd, no-follow Linux xattr syscalls, immutable helper spool descriptor, observed-ID cleanup]
@@ -199,6 +199,8 @@ status: complete
 - Initial `go get` changed direct/indirect module classification during `go mod tidy`; resulting module graph is clean and tests pass.
 - Local non-root tests cannot exercise protected `trusted.*`, `security.*`, or POSIX ACL namespaces; code rejects and reports syscall failures rather than dropping records. User xattr round-trip is automated.
 
+Additional correction commit `adfa6e6` validates raw ACL PAX records before mutation, targets statfs at the eventual stage filesystem, and fixes stage-parent creation semantics.
+
 ## Known Stubs
 
 None in files created or modified by this plan.
@@ -215,7 +217,7 @@ None.
 ## Self-Check: PASSED
 
 - Created files exist: `internal/archive/archive.go`, `internal/archive/pax_linux.go`, `internal/archive/archive_test.go`, `internal/dockerops/archive_helper.go`, `internal/dockerops/archive_helper_test.go`.
-- Task commits exist: `7938953`, `f8eb1d3`, `224168f`, `bd0255c`, `6615460`, `3c0dfa2`.
+- Task commits exist: `7938953`, `f8eb1d3`, `224168f`, `bd0255c`, `6615460`, `3c0dfa2`, `adfa6e6`.
 - `go test ./internal/archive -count=1` passed.
 - `go test ./internal/dockerops ./internal/archive ./cmd/dcontext -run 'Test.*Archive|Test.*Helper|Test.*Protocol' -count=1` passed.
 - `go test ./... -count=1` passed.
