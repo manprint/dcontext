@@ -99,12 +99,14 @@ func TestWriteEnvRoundtrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "env.json")
 	want := Env{
-		SchemaVersion:    EnvSchemaVersion,
-		Name:             "test",
-		Version:          "29.7.2",
-		CreatedAt:        time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC),
-		Status:           "stopped",
-		PreviousContext:  "default",
+		SchemaVersion:   EnvSchemaVersion,
+		Name:            "test",
+		Version:         "29.7.2",
+		CreatedAt:       time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC),
+		Status:          "stopped",
+		PreviousContext: "default",
+		Port:            23762,
+		Digest:          "sha256:12e683a161823b2a839aeea999b9d960e6e1f9a97b1679ad6b441982e2d9cf07",
 	}
 	if err := WriteEnv(path, want); err != nil {
 		t.Fatalf("WriteEnv = error %v, want nil", err)
@@ -130,6 +132,45 @@ func TestWriteEnvRoundtrip(t *testing.T) {
 		if strings.HasPrefix(de.Name(), ".env.json.tmp-") {
 			t.Fatalf("leftover temp file: %s", de.Name())
 		}
+	}
+}
+
+// TestLegacyEnvJSONCompat: a Phase 1-style env.json (only the six D-02 fields)
+// written via WriteEnv must still scan clean after the additive D-34 change
+// (A3): valid entry, Port == 0, Digest == "", no error.
+func TestLegacyEnvJSONCompat(t *testing.T) {
+	root := t.TempDir()
+	envDir := filepath.Join(root, "legacy")
+	if err := os.Mkdir(envDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteEnv(filepath.Join(envDir, "env.json"), Env{
+		SchemaVersion:   EnvSchemaVersion,
+		Name:            "legacy",
+		Version:         "29.7.2",
+		CreatedAt:       time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC),
+		Status:          "stopped",
+		PreviousContext: "default",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, err := Scan(root)
+	if err != nil {
+		t.Fatalf("Scan = error %v, want nil (legacy file must not break scan)", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("Scan = %d entries, want 1", len(entries))
+	}
+	e := entries[0]
+	if e.Name != "legacy" || e.Err != nil || e.Env == nil {
+		t.Fatalf("legacy entry = %+v, want Name=legacy, Env set, no Err", e)
+	}
+	if e.Env.Port != 0 {
+		t.Fatalf("legacy Env.Port = %d, want 0 (D-34 field absent in Phase 1 files)", e.Env.Port)
+	}
+	if e.Env.Digest != "" {
+		t.Fatalf("legacy Env.Digest = %q, want empty (D-34 field absent in Phase 1 files)", e.Env.Digest)
 	}
 }
 

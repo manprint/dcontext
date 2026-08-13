@@ -23,9 +23,10 @@ const EnvSchemaVersion = "1"
 // Env is the per-environment state persisted in
 // ~/.dcontext/environments/<name>/env.json.
 //
-// The field set is locked by decision D-02: schemaVersion, name, version,
-// createdAt, status, previousContext. Port and image digest land in Phase 2
-// and are intentionally absent here.
+// The field set is locked by decisions D-02 + D-34: schemaVersion, name,
+// version, createdAt, status, previousContext, port, digest. The D-34 fields
+// (port, digest) are additive (A3): Phase 1 env.json files without them still
+// scan clean via omitempty.
 type Env struct {
 	// SchemaVersion is the env.json schema version (EnvSchemaVersion).
 	SchemaVersion string `json:"schemaVersion,omitempty"`
@@ -39,4 +40,8 @@ type Env struct {
 	Status string `json:"status,omitempty"`
 	// PreviousContext is the docker context active before the first activate.
 	PreviousContext string `json:"previousContext,omitempty"`
+	// Port is the loopback TCP port the env daemon listens on (D-20).
+	Port int `json:"port,omitempty"`
+	// Digest is the resolved dind image manifest digest (D-35).
+	Digest string `json:"digest,omitempty"`
 }
