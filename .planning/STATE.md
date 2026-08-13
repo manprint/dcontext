@@ -5,14 +5,14 @@ milestone_name: Core dind Environments
 current_phase: 1
 current_phase_name: Scaffold, Registry & List
 status: planning
-stopped_at: Phase 1 context gathered
-last_updated: "2026-08-13T09:18:54.719Z"
+stopped_at: Phase 1 plans created
+last_updated: "2026-08-13T11:30:00.000Z"
 last_activity: 2026-08-13
-last_activity_desc: Roadmap v1.0 creato (4 fasi, 18/18 requisiti mappati)
+last_activity_desc: Phase 1 plans creati (01-01 tracer contract+registry, 01-02 list reconcile live)
 progress:
   total_phases: 1
   completed_phases: 0
-  total_plans: 0
+  total_plans: 2
   completed_plans: 0
 ---
 

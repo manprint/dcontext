@@ -29,10 +29,11 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. `dcontext list` mostra NAME, STATUS, ACTIVE (`*`), VERSION, IMAGE, SIZE, CREATED con `--format table|json` e `-q`; funziona con zero ambienti, con ambienti fermi (dimensione da cache) e con ambienti il cui container/context è stato rimosso esternamente (stato riconciliato + hint di riparazione)
   4. Lo stato è autorevole: env.json scritto atomicamente (temp+rename); ogni comando riconcilia metadati vs container/context live; stato mancante o corrotto gestito senza crash
   5. Tutte le operazioni host passano dal client esplicito pinnato a `unix:///var/run/docker.sock` (mai il client ambientale che segue il context corrente): `list` e reconcile funzionano anche mentre un ambiente dcontext è attivo
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- TBD (da pianificare con /gsd-plan-phase)
+- [ ] 01-01-PLAN.md — Plugin contract + registry core (tracer: plugin.Run entrypoint, env.json schema, atomic write + flock, zero-env list render)
+- [ ] 01-02-PLAN.md — List reconcile live (dockerops pinned client SEC-03, contextops re-exec, status mapping, SIZE, golden tests)
 
 ### Phase 2: Create & Version Pairing
 **Goal**: L'utente crea ambienti dind funzionanti, sicuri per default (TLS ON, loopback), persistenti e appaiati alla versione del demone host; un create fallito non lascia orfani. Fase più grande: qui si decidono TLS/SAN/persistenza cert, allocazione porta per-ambiente e verifica/registrazione storage driver.
