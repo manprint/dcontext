@@ -17,7 +17,7 @@ affects: [04-02 archive export, 04-03 import, STATE-02]
 actuals:
   tokens: 6051
   tasks: 3
-  commits: 6
+  commits: 7
 
 tech-stack:
   added: []
@@ -169,6 +169,8 @@ status: complete
 4. **Task 3: Approve zstd module provenance before archive implementation** - approved by user; no production commit
 
 **Plan metadata:** final closeout recorded in separate metadata commit.
+
+Metadata commits: `f91f951` (initial checkpoint summary), `573aed9` (final closeout), `5ec6b1e` (shared requirement gate), `2ed2ec0` (state metadata repair documentation).
 
 ## Files Created/Modified
 
