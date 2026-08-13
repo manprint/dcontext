@@ -4,7 +4,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"strconv"
 
@@ -95,5 +94,3 @@ func helperErrorCode(err error) string {
 	}
 	return "ARCHIVE"
 }
-
-var _ io.Writer = os.Stdout

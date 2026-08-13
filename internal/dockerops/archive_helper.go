@@ -228,6 +228,9 @@ func validateHelperPath(name string) error {
 		return fmt.Errorf("archive helper path must be absolute: %q", name)
 	}
 	clean := filepath.Clean(name)
+	if clean != name {
+		return fmt.Errorf("archive helper path must be canonical: %q", name)
+	}
 	if clean == "/" || strings.HasPrefix(clean, "/proc/") || strings.HasPrefix(clean, "/sys/") || strings.HasPrefix(clean, "/dev/") {
 		return fmt.Errorf("archive helper path is outside allowed filesystem scope: %q", name)
 	}
