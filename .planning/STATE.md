@@ -5,15 +5,15 @@ milestone_name: Core dind Environments
 current_phase: 03
 current_phase_name: activate-deactivate-remove
 status: verifying
-stopped_at: Completed 03-02-PLAN.md
-last_updated: "2026-08-13T19:08:37.480Z"
+stopped_at: Completed 03-03-PLAN.md
+last_updated: "2026-08-13T19:45:54.492Z"
 last_activity: 2026-08-13
 last_activity_desc: Phase 1 plans creati (01-01 tracer contract+registry, 01-02 list reconcile live)
 progress:
   total_phases: 3
   completed_phases: 3
-  total_plans: 6
-  completed_plans: 6
+  total_plans: 7
+  completed_plans: 7
 ---
 
 # Project State
@@ -60,6 +60,7 @@ Progress: [██████████] 100%
 |------|----------|-------|-------|
 | Phase 03-activate-deactivate-remove P1 | 10 min | 3 tasks | 12 files |
 | Phase 03 P02 | 44 min | 3 tasks | 17 files |
+| Phase 03 P03 | 8 min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -79,6 +80,8 @@ Recent decisions affecting current work:
 - [Phase ?]: Remove stops and removes environment containers before helper cleanup and context teardown.
 - [Phase ?]: Force remove reconstructs broken state from exact dcontext-name resources.
 - [Phase ?]: UAT cleanup restores default and uses default host context for inspection.
+- [Phase 03]: Normal remove confirmation runs before teardown and zero-value callback fails closed — Prevents destructive direct lifecycle calls without explicit confirmation while preserving force bypass
+- [Phase 03]: Force removal skips confirmation and retains existing guards and teardown order — Explicit non-interactive authority must not regress D-37/D-38/D-39/D-40 recovery
 
 ### Pending Todos
 
@@ -100,6 +103,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-13T19:08:37.474Z
-Stopped at: Completed 03-02-PLAN.md
+Last session: 2026-08-13T19:45:54.482Z
+Stopped at: Completed 03-03-PLAN.md
 Resume file: None
