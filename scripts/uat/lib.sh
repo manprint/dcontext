@@ -44,5 +44,20 @@ make_env() { # name version
 EOF
 }
 
+# root_clean removes root-owned paths (created by dind inside an env, Pitfall
+# 7) via a root helper container — the suite's user cannot rm -rf them, and
+# the run.sh host-clean contract requires no /tmp/dctx-uat.* leftovers.
+# Only paths under ${WORK} are accepted; failures are ignored (best effort).
+root_clean() {
+  local p
+  for p in "$@"; do
+    case "${p}" in
+      "${WORK}"*)
+        docker run --rm -v "${WORK}:/work" alpine rm -rf "/work${p#"${WORK}"}" >/dev/null 2>&1 || true
+        ;;
+    esac
+  done
+}
+
 cleanup() { rm -rf "${WORK}"; }
 trap cleanup EXIT

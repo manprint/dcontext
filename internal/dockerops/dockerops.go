@@ -2,6 +2,7 @@ package dockerops
 
 import (
 	"context"
+	"io"
 
 	"github.com/moby/moby/client"
 )
@@ -47,6 +48,31 @@ func (h *Host) DistributionInspect(ctx context.Context, ref string) (client.Dist
 // ServerVersion reports the host daemon version (VER-01, D-35).
 func (h *Host) ServerVersion(ctx context.Context) (client.ServerVersionResult, error) {
 	return h.c.ServerVersion(ctx, client.ServerVersionOptions{})
+}
+
+// PullImage pulls a registry image through the pinned host client (SEC-03).
+// Progress lines are written to w; the caller passes cmd.ErrOrStderr().
+func (h *Host) PullImage(ctx context.Context, ref string, w io.Writer) error {
+	return PullImage(ctx, h.c, ref, w)
+}
+
+// RunContainer creates and starts a container, returning its ID (ownership
+// record for teardown, Pitfall 6).
+func (h *Host) RunContainer(ctx context.Context, cfg client.ContainerCreateOptions) (string, error) {
+	return RunContainer(ctx, h.c, cfg)
+}
+
+// RemoveContainer forcibly removes a container by observed ID (idempotent
+// teardown, Pattern 4).
+func (h *Host) RemoveContainer(ctx context.Context, id string) error {
+	return RemoveContainer(ctx, h.c, id)
+}
+
+// ContainerExists reports whether a container with the exact name exists on
+// the host (pre-check for D-31/A2 — no mutation on an existing name).
+func (h *Host) ContainerExists(ctx context.Context, name string) (bool, error) {
+	st, err := ContainerByName(ctx, h.c, name)
+	return st.Exists, err
 }
 
 // Close releases the underlying client connection.

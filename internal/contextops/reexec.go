@@ -3,8 +3,7 @@
 //
 // The docker context store has no Engine API — the docker CLI is the
 // supported interface; dcontext NEVER writes ~/.docker/contexts/ or
-// config.json. This package is pure read (no context creation, switch, or
-// removal in Phase 1) and stays framework-free: internal/ never touches the
+// config.json. This package stays framework-free: internal/ never touches the
 // plugin command SDK.
 package contextops
 

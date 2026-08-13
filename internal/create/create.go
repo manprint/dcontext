@@ -1,0 +1,300 @@
+package create
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/moby/moby/client"
+
+	"dcontext/internal/dockerops"
+	"dcontext/internal/registry"
+)
+
+// RunOptions carries the writer seam and the dependency interfaces of the
+// create pipeline (consumer-side seams, PATTERNS L86): production wires
+// dockerops.Host + the contextops package functions; tests inject fakes with
+// error maps. Stderr is the ONLY output channel — stdout stays pure.
+type RunOptions struct {
+	// Stderr receives progress, warnings, hints and the success line.
+	Stderr io.Writer
+	// Host is the host-daemon surface: version, manifest inspect, pull,
+	// container lifecycle, container existence.
+	Host HostOps
+	// Ctx is the docker context-store surface (re-exec).
+	Ctx CtxOps
+	// Waiter polls the env daemon until TLS-ready (D-25).
+	Waiter Waiter
+	// Verify performs the post-boot pairing + driver check over TLS (D-26).
+	Verify Verifier
+	// PortAlloc allocates the env loopback port (D-20); defaults to
+	// AllocatePort.
+	PortAlloc func() (int, error)
+}
+
+// HostOps is the host-daemon surface the create pipeline needs. dockerops.Host
+// implements it in production (pinned socket, SEC-03).
+type HostOps interface {
+	ServerVersion(ctx context.Context) (client.ServerVersionResult, error)
+	DistributionInspect(ctx context.Context, ref string) (client.DistributionInspectResult, error)
+	PullImage(ctx context.Context, ref string, w io.Writer) error
+	RunContainer(ctx context.Context, cfg client.ContainerCreateOptions) (string, error)
+	RemoveContainer(ctx context.Context, id string) error
+	ContainerExists(ctx context.Context, name string) (bool, error)
+}
+
+// CtxOps is the docker context-store surface. Implemented over the
+// contextops package functions by the command layer (re-exec, D-16).
+type CtxOps interface {
+	Exists(ctx context.Context, name string) (bool, error)
+	Create(ctx context.Context, name string, port int, certDir string) error
+	Remove(ctx context.Context, name string) error
+}
+
+// Waiter polls the env daemon endpoint until it answers (D-25). WaitReady is
+// the production implementation.
+type Waiter interface {
+	WaitReady(ctx context.Context, port int, certDir string) error
+}
+
+// Verifier re-verifies pairing after boot (D-26, A4): the env daemon version
+// and storage driver, read over an explicit TLS client (env-immune — never
+// re-exec, RESEARCH Anti-Pattern).
+type Verifier interface {
+	Verify(ctx context.Context, port int, certDir string) (version string, driver string, err error)
+}
+
+// waiterFunc adapts a function to the Waiter interface.
+type waiterFunc func(ctx context.Context, port int, certDir string) error
+
+func (f waiterFunc) WaitReady(ctx context.Context, port int, certDir string) error {
+	return f(ctx, port, certDir)
+}
+
+// tlsVerifier is the production Verifier: TLS client + EnvServerVersion +
+// EnvInfo (dockerops, never prints).
+type tlsVerifier struct{}
+
+func (tlsVerifier) Verify(ctx context.Context, port int, certDir string) (string, string, error) {
+	c, err := EnvClient(port, certDir)
+	if err != nil {
+		return "", "", err
+	}
+	v, err := dockerops.EnvServerVersion(ctx, c)
+	if err != nil {
+		return "", "", err
+	}
+	info, err := dockerops.EnvInfo(ctx, c)
+	if err != nil {
+		return "", "", err
+	}
+	return v, info.Driver, nil
+}
+
+// resolverDistributor adapts HostOps (DistributionInspect(ctx, ref)) to the
+// Distributor shape ResolveTag consumes (with options).
+type resolverDistributor struct{ h HostOps }
+
+func (d resolverDistributor) DistributionInspect(ctx context.Context, ref string, _ client.DistributionInspectOptions) (client.DistributionInspectResult, error) {
+	return d.h.DistributionInspect(ctx, ref)
+}
+
+func (o RunOptions) withDefaults() RunOptions {
+	if o.Stderr == nil {
+		o.Stderr = io.Discard
+	}
+	if o.PortAlloc == nil {
+		o.PortAlloc = AllocatePort
+	}
+	if o.Waiter == nil {
+		o.Waiter = waiterFunc(WaitReady)
+	}
+	if o.Verify == nil {
+		o.Verify = tlsVerifier{}
+	}
+	return o
+}
+
+// stateHint is the D-29 recovery hint carried by every rollback error: the
+// env dir is never deleted (D-13/D-29 one-way) and env.json stays "creating".
+const stateHint = "left in state 'creating' (data preserved — inspect with 'docker dcontext list', clean up with 'docker dcontext remove')"
+
+// Run executes the full create pipeline (RESEARCH architecture diagram,
+// L139-195) in the locked D-28 write-ahead order. It returns an error on any
+// failure; after the env.json(creating) write, every failure path rolls back
+// ONLY the resources this run observed creating (ownership-aware, Pitfall 6).
+func Run(ctx context.Context, root, name string, opts RunOptions) error {
+	opts = opts.withDefaults()
+
+	// 1. Validation first — before ANY state mutation (D-31).
+	if err := ValidateName(name); err != nil {
+		return err
+	}
+
+	envDir := filepath.Join(root, name)
+	ctxName := "dcontext-" + name
+
+	// 2. Pre-checks, no mutation (D-31/A2): existing env dir, container or
+	// context → hard error before WriteEnv.
+	if _, err := os.Stat(envDir); err == nil {
+		return fmt.Errorf("environment '%s' already exists", name)
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("check environment '%s': %w", name, err)
+	}
+	exists, err := opts.Host.ContainerExists(ctx, ctxName)
+	if err != nil {
+		return fmt.Errorf("check container '%s': %w", ctxName, err)
+	}
+	if exists {
+		return fmt.Errorf("container '%s' already exists", ctxName)
+	}
+	ok, err := opts.Ctx.Exists(ctx, ctxName)
+	if err != nil {
+		return fmt.Errorf("check context '%s': %w", ctxName, err)
+	}
+	if ok {
+		return fmt.Errorf("context '%s' already exists", ctxName)
+	}
+
+	// 3. Host version + resolved tag chain (D-35) — never implicit latest.
+	sv, err := opts.Host.ServerVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("read host version: %w", err)
+	}
+	hostVersion := sv.Version
+	tag, digest, err := ResolveTag(ctx, resolverDistributor{opts.Host}, hostVersion)
+	if err != nil {
+		return err
+	}
+
+	// 4. Allocate the loopback port (D-20).
+	port, err := opts.PortAlloc()
+	if err != nil {
+		return err
+	}
+
+	certDir := filepath.Join(envDir, "certs")
+	dataDir := filepath.Join(envDir, "data")
+	imageRef := "docker:" + tag + "-dind"
+
+	// 5. Write-ahead (D-28): env.json(creating) precedes EVERY external
+	// mutation. The env dir is created here and is NEVER deleted afterwards
+	// (D-13/D-29 one-way).
+	if err := os.MkdirAll(envDir, 0o700); err != nil {
+		return fmt.Errorf("create environment dir: %w", err)
+	}
+	env := registry.Env{
+		SchemaVersion: registry.EnvSchemaVersion,
+		Name:          name,
+		Version:       tag,
+		CreatedAt:     time.Now().UTC(),
+		Status:        "creating",
+		Port:          port,
+		Digest:        digest,
+	}
+	if err := registry.WriteEnv(filepath.Join(envDir, "env.json"), env); err != nil {
+		return fmt.Errorf("write env.json: %w", err)
+	}
+
+	// Ownership records for rollback: only these may be torn down, and only
+	// in reverse creation order (D-29/Pitfall 6).
+	var bootID, envID string
+	ctxCreated := false
+
+	rollback := func(cause error) error {
+		var teardown []string
+		if envID != "" {
+			if err := opts.Host.RemoveContainer(ctx, envID); err != nil {
+				teardown = append(teardown, fmt.Sprintf("remove env container: %v", err))
+			}
+		}
+		if bootID != "" {
+			if err := opts.Host.RemoveContainer(ctx, bootID); err != nil {
+				teardown = append(teardown, fmt.Sprintf("remove bootstrap container: %v", err))
+			}
+		}
+		if ctxCreated {
+			if err := opts.Ctx.Remove(ctx, ctxName); err != nil {
+				teardown = append(teardown, fmt.Sprintf("remove context: %v", err))
+			}
+		}
+		cleanup := "none"
+		if len(teardown) > 0 {
+			cleanup = strings.Join(teardown, "; ")
+		}
+		return fmt.Errorf("create failed: %v; cleanup: %s — environment '%s' %s", cause, cleanup, name, stateHint)
+	}
+
+	// 6. Bootstrap certs FIRST (D-22, Pattern 1): the official entrypoint
+	// generates the TLS material into <env>/certs (~1-2s). The CLI context
+	// create (step 7) READS the cert files, so they must exist before it
+	// (verified: dead endpoint ok, missing files fail) — the bootstrap is the
+	// D-28 "context before real container" order with the D-22 mechanism
+	// inserted ahead of it. Wait for all three client files (Pitfall 3), then
+	// remove the bootstrap by its OBSERVED ID.
+	bootID, err = opts.Host.RunContainer(ctx, dockerops.BootstrapContainerConfig(ctxName+dockerops.ContainerBootstrapSuffix, imageRef, certDir))
+	if err != nil {
+		return rollback(fmt.Errorf("start bootstrap container: %w", err))
+	}
+	if err := dockerops.WaitForCertFiles(ctx, certDir); err != nil {
+		return rollback(fmt.Errorf("bootstrap cert generation: %w", err))
+	}
+	if err := opts.Host.RemoveContainer(ctx, bootID); err != nil {
+		return rollback(fmt.Errorf("remove bootstrap container: %w", err))
+	}
+	bootID = "" // removed — no longer owned by this run
+
+	// 7. Context create with TLS cert paths (D-23). The cert files now exist;
+	// the endpoint may not be reachable yet (context create accepts dead
+	// endpoints, verified); reachability is proven later by wait-ready (D-24).
+	if err := opts.Ctx.Create(ctx, name, port, certDir); err != nil {
+		return rollback(fmt.Errorf("context create: %w", err))
+	}
+	ctxCreated = true
+
+	// 8. Pull the RESOLVED dind image (D-35 — never latest), progress to
+	// stderr (stdout purity).
+	if err := opts.Host.PullImage(ctx, imageRef, opts.Stderr); err != nil {
+		return rollback(fmt.Errorf("pull %s: %w", imageRef, err))
+	}
+
+	// 9. Real env container: privileged, host network, data+certs binds,
+	// explicit dockerd CMD on 127.0.0.1:<port> ONLY (SEC-02).
+	envID, err = opts.Host.RunContainer(ctx, dockerops.EnvContainerConfig(ctxName, imageRef, dataDir, certDir, port))
+	if err != nil {
+		return rollback(fmt.Errorf("start environment container: %w", err))
+	}
+
+	// 10. Wait-ready (D-25): TLS ping until the daemon answers or 60s pass.
+	if err := opts.Waiter.WaitReady(ctx, port, certDir); err != nil {
+		return rollback(err)
+	}
+
+	// 11. Pairing re-verify + storage driver + commit (D-26, A4).
+	envVersion, driver, err := opts.Verify.Verify(ctx, port, certDir)
+	if err != nil {
+		return rollback(fmt.Errorf("verify environment: %w", err))
+	}
+	recordedVersion := tag
+	if envVersion != hostVersion {
+		fmt.Fprintf(opts.Stderr, "warning: env daemon version %s does not match host %s (recorded actual)\n", envVersion, hostVersion)
+		recordedVersion = envVersion
+	}
+	if driver == "vfs" {
+		// D-26/D-27: warn on vfs ONLY — never assert overlay2 (Pitfall 5).
+		fmt.Fprintln(opts.Stderr, "warning: storage driver is vfs — degraded performance")
+	}
+	env.Version = recordedVersion
+	env.Status = "running"
+	if err := registry.WriteEnv(filepath.Join(envDir, "env.json"), env); err != nil {
+		return rollback(fmt.Errorf("write env.json: %w", err))
+	}
+
+	// 12. Success line (stderr; stdout stays pure).
+	fmt.Fprintf(opts.Stderr, "environment '%s' ready on 127.0.0.1:%d (version %s, digest %.12s…)\n", name, port, recordedVersion, digest)
+	return nil
+}
