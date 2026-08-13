@@ -18,4 +18,6 @@ assert_eq "$(docker context show)" "default" "${ID} restored context"
 assert_eq "$(docker --context default inspect "${CN}" --format '{{.State.Running}}')" "false" "${ID} stopped container"
 assert_eq "$(jq -r .status "${ENV_DIR}/env.json")" "stopped" "${ID} state"
 assert_contains "${out}" "deactivated" "${ID} success output"
+docker --context default rm -f "${CN}" >/dev/null 2>&1 || true
+docker context rm -f "${CN}" >/dev/null 2>&1 || true
 pass "${ID}"

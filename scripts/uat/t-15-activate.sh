@@ -20,4 +20,7 @@ assert_eq "$(docker --context default inspect "${CN}" --format '{{.State.Running
 assert_eq "$(docker context show)" "${CN}" "${ID} current context"
 assert_eq "$(jq -r .status "${ENV_DIR}/env.json")" "running" "${ID} state"
 assert_contains "${out}" "activated" "${ID} success output"
+docker context use default >/dev/null 2>&1 || true
+docker --context default rm -f "${CN}" >/dev/null 2>&1 || true
+docker context rm -f "${CN}" >/dev/null 2>&1 || true
 pass "${ID}"
