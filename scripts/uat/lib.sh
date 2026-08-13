@@ -59,5 +59,8 @@ root_clean() {
   done
 }
 
-cleanup() { rm -rf "${WORK}"; }
+# cleanup removes the whole WORK dir, INCLUDING root-owned content (dind
+# writes) via the root helper — so even FAIL paths leave the host clean for
+# run.sh's post-cleanup contract, not just pass paths.
+cleanup() { root_clean "${WORK}"; rm -rf "${WORK}"; }
 trap cleanup EXIT
