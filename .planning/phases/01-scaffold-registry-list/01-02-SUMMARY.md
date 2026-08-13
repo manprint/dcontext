@@ -19,6 +19,59 @@ decisions:
   - Partial rows render empty VERSION/IMAGE/CREATED (env.json unreadable → no data), SIZE "-" (D-08)
   - Hint language English, exact strings pinned by TestHints + goldens (Open Question 4)
   - VERSION raw string from env.json (Open Question 2), CREATED RFC3339 UTC, -q wins over --format (A7)
+  - [Late fix] SizeViaExec ExecCreate omesso AttachStdout/AttachStderr → exec partiva senza catturare output → SIZE sempre "-" (bug latente, non rilevato dallo smoke originario); fix in size.go + scenario e2e t-03 che ora asserisce SIZE reale su container running
+coverage:
+  - id: D1
+    description: Reconcile 4 stati (running/stopped/missing/partial) con hint in inglese su stderr, stdout puro
+    requirement: LIFE-04
+    verification:
+      - kind: e2e
+        ref: "scripts/uat/t-03-table-reconcile.sh"
+        status: pass
+      - kind: e2e
+        ref: "scripts/uat/t-05-missing.sh"
+        status: pass
+    human_judgment: false
+  - id: D2
+    description: Marcatore ACTIVE "*" sulla riga dell'ambiente il cui docker context è corrente
+    requirement: STATE-01
+    verification:
+      - kind: e2e
+        ref: "scripts/uat/t-04-active-marker.sh"
+        status: pass
+    human_judgment: false
+  - id: D3
+    description: SIZE via du exec sul demone host (pinned SEC-03) — valore reale se running, "-" se fermo
+    requirement: LIFE-04
+    verification:
+      - kind: e2e
+        ref: "scripts/uat/t-03-table-reconcile.sh"
+        status: pass
+    human_judgment: false
+  - id: D4
+    description: Output --format json puro (jq parse), campi stabili name/status/active/version/image/size/created
+    requirement: LIFE-04
+    verification:
+      - kind: e2e
+        ref: "scripts/uat/t-06-json-purity.sh"
+        status: pass
+    human_judgment: false
+  - id: D5
+    description: Output -q nomi puri, -q ha precedenza su --format (A7)
+    requirement: LIFE-04
+    verification:
+      - kind: e2e
+        ref: "scripts/uat/t-07-quiet-list.sh"
+        status: pass
+    human_judgment: false
+  - id: D6
+    description: Modalità no-degraded — ambienti presenti + demone irraggiungibile = hard error, nessuna tabella degradata
+    requirement: LIFE-04
+    verification:
+      - kind: unit
+        ref: "internal/list/golden_test.go#TestComposeDaemonError"
+        status: pass
+    human_judgment: false
 metrics:
   duration: ~11min
   completed_date: 2026-08-13

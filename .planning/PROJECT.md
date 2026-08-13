@@ -66,6 +66,16 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 | dind appaiato alla versione del demone host | Coerenza client/demone; il plugin funziona con qualunque versione host | — Pending |
 | list ricca (stato, attivo, dimensione, data) | Utile per gestire più ambienti | — Pending |
 
+## Testing & UAT Automation Contract
+
+**Vincolo globale del ciclo di vita GSD: nessun test manuale.** Tutti i comportamenti user-facing devono essere verificati da test automatizzati — unit Go e/o script e2e bash. Un utente non deve mai eseguire step a mano per convalidare una fase.
+
+- **Suite e2e:** `scripts/uat/t-*.sh` (harness condivisa `lib.sh`, HOME isolata, idempotenti, self-cleaning). Runner: `bash scripts/uat/run.sh` → esegue unit + tutti gli scenari, scrive `scripts/uat/results/RESULTS.json`, exit non-zero se un scenario fallisce.
+- **Entry point:** `make test-e2e` (runner), `make test-all` (unit + e2e + vet). Il gate completo è `make test-all`.
+- **Ciclo di vita:** ogni PLAN.md deve includere nei `<verify>` l'esecuzione della suite e ogni SUMMARY.md DEVE avere un blocco `coverage:` nel frontmatter con UN ENTRY PER OGNI DELIVERABLE — `verification[].ref` punta al test che lo prova (unit Go o script `scripts/uat/t-XX.sh`) con `status` reale dell'ultima run, `human_judgment: false`. `uat.classify-coverage` deve dare `all_auto_covered: true`.
+- **Vincolo hard:** nessun deliverable con `human_judgment: true` o `verification` vuota se esiste un modo per automatizzarlo. In caso contrario, motivazione obbligatoria.
+- **Nuovi comportamenti:** ogni nuova feature richiede il suo scenario `t-*.sh` (o unit test) PRIMA della chiusura del plan.
+
 ## Current Milestone: v1.0 Core dind Environments
 
 **Goal:** Plugin CLI Docker in Go per creare ambienti Docker isolati docker-in-docker, gestiti in modo affidabile e trasparente tramite docker context nativo.

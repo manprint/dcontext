@@ -17,6 +17,39 @@ decisions:
   - go.mod keeps all 5 pinned requires as direct requires even when a dep has no importer yet in this plan (plan spec mandates the pinned set; moby/client and go-units become direct importers in later plans)
   - standalone plugin invocation requires `./docker-dcontext dcontext list` — framework wraps the plugin root under the `dcontext` subcommand (verified from docker/cli source, newPluginCommand); the contract path `docker dcontext list` is the verified invocation
   - status mapping in list.go is the minimal local version (env.Status / "stopped" / "partial") — replaced by live-reconcile Compose in plan 01-02 per plan
+coverage:
+  - id: D1
+    description: Plugin installabile e discoverable con metadata contract (SchemaVersion 0.1.0, Vendor dcontext, docker help)
+    requirement: VER-02
+    verification:
+      - kind: e2e
+        ref: "scripts/uat/t-01-install-discovery.sh"
+        status: pass
+    human_judgment: false
+  - id: D2
+    description: Registry env.json — schema 6 campi, scrittura atomica temp+fsync+rename, mode 0600, flock
+    requirement: STATE-01
+    verification:
+      - kind: unit
+        ref: "go test ./internal/registry/ -count=1"
+        status: pass
+    human_judgment: false
+  - id: D3
+    description: Scan corruption-tolerant — env.json corrotto produce stato partial, nessun crash, nessuna riscrittura
+    requirement: STATE-01
+    verification:
+      - kind: e2e
+        ref: "scripts/uat/t-08-corrupt-env.sh"
+        status: pass
+    human_judgment: false
+  - id: D4
+    description: List zero-env — header 7 colonne, exit 0, nessun contatto demone
+    requirement: LIFE-04
+    verification:
+      - kind: e2e
+        ref: "scripts/uat/t-02-zero-env-list.sh"
+        status: pass
+    human_judgment: false
 metrics:
   duration: ~4min
   completed_date: 2026-08-13
