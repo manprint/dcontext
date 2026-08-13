@@ -3,8 +3,6 @@
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 ID=t-18-env-var-guard
 need_daemon "${ID}"
-make_env "${ID}" "29.7.2"
-
 for var in DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH; do
   case "${var}" in
     DOCKER_HOST) value="unix:///tmp/override.sock" ;;
@@ -19,5 +17,7 @@ for var in DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH; do
 done
 
 out="$(DOCKER_HOST=unix:///tmp/override.sock docker dcontext list 2>&1)"
-assert_contains "${out}" "${ID}" "${ID} read-only list allowed"
+rc=$?
+assert_eq "${rc}" "0" "${ID} read-only list allowed"
+assert_not_contains "${out}" "docker context guard" "${ID} read-only guard"
 pass "${ID}"

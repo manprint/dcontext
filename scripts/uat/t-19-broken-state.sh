@@ -10,7 +10,7 @@ docker dcontext create "${ENV}" >/dev/null 2>&1 || fail "${ID}" "create fixture"
 printf '{broken' >"${ENV_DIR}/env.json"
 
 docker dcontext remove --force "${ENV}" >/dev/null 2>&1 || fail "${ID}" "force remove"
-docker inspect "${CN}" >/dev/null 2>&1 && fail "${ID}" "container remains"
+docker --context default inspect "${CN}" >/dev/null 2>&1 && fail "${ID}" "container remains"
 docker context ls --format '{{.Name}}' | grep -qx "${CN}" && fail "${ID}" "context remains"
 [ ! -e "${ENV_DIR}" ] || fail "${ID}" "environment directory remains"
 pass "${ID}"

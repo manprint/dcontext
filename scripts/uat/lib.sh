@@ -53,7 +53,7 @@ root_clean() {
   for p in "$@"; do
     case "${p}" in
       "${WORK}"*)
-        docker run --rm -v "${WORK}:/work" alpine rm -rf "/work${p#"${WORK}"}" >/dev/null 2>&1 || true
+        docker --context default run --rm -v "${WORK}:/work" alpine rm -rf "/work${p#"${WORK}"}" >/dev/null 2>&1 || true
         ;;
     esac
   done
@@ -62,5 +62,5 @@ root_clean() {
 # cleanup removes the whole WORK dir, INCLUDING root-owned content (dind
 # writes) via the root helper — so even FAIL paths leave the host clean for
 # run.sh's post-cleanup contract, not just pass paths.
-cleanup() { root_clean "${WORK}"; rm -rf "${WORK}"; }
+cleanup() { docker context use default >/dev/null 2>&1 || true; root_clean "${WORK}"; rm -rf "${WORK}"; }
 trap cleanup EXIT

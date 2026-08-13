@@ -15,7 +15,7 @@ out="$(docker dcontext deactivate "${ENV}" 2>&1)"
 rc=$?
 assert_eq "${rc}" "0" "${ID} deactivate exit code"
 assert_eq "$(docker context show)" "default" "${ID} restored context"
-assert_eq "$(docker inspect "${CN}" --format '{{.State.Running}}')" "false" "${ID} stopped container"
+assert_eq "$(docker --context default inspect "${CN}" --format '{{.State.Running}}')" "false" "${ID} stopped container"
 assert_eq "$(jq -r .status "${ENV_DIR}/env.json")" "stopped" "${ID} state"
 assert_contains "${out}" "deactivated" "${ID} success output"
 pass "${ID}"
