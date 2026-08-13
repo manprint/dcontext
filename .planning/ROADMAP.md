@@ -45,10 +45,11 @@ Plans:
   3. L'ambiente è sicuro per default: TLS ON con SAN localhost/127.0.0.1, certificati persistiti nel dir ambiente (sopravvivono ai restart), daemon esposto solo su `127.0.0.1:<porta allocata>`, context creato con cert paths
   4. Nomi fuori `[a-z0-9._-]` rifiutati con errore chiaro prima di qualunque mutazione di stato
   5. Un create fallito non lascia orfani: cleanup di container/context/dir parziali (write-ahead + rollback idempotente); verifica storage driver con warning
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- TBD (da pianificare con /gsd-plan-phase)
+- [ ] 02-01-PLAN.md — Foundation: name validation (LIFE-08), port allocation (D-20), version pairing detection (VER-01 tag chain + digest), env.json port/digest schema (D-34) — unit tests
+- [ ] 02-02-PLAN.md — Create orchestration: two-phase dind start, TLS wait-ready, pairing verify, write-ahead + rollback, e2e t-09..t-14, SUMMARY coverage
 
 ### Phase 3: Activate, Deactivate & Remove
 **Goal**: L'utente passa in modo affidabile tra ambiente e demone host (guardia env-var, restore del context precedente) e rimuove ambienti in sicurezza, inclusi quelli in stati parziali/rotti. Cuore del valore: lo switch che "funziona davvero", pattern Guard → Verify → Activate.
