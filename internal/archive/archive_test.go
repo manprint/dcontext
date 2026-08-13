@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"golang.org/x/sys/unix"
 
 	"dcontext/internal/registry"
 )
@@ -20,6 +21,9 @@ func TestRoundTripPreservesEnvironmentContentAndMetadata(t *testing.T) {
 	writeEnvFixture(t, source, "alpha")
 	if err := os.WriteFile(filepath.Join(source, "payload"), []byte("archive bytes\n"), 0o640); err != nil {
 		t.Fatal(err)
+	}
+	if err := unix.Lsetxattr(filepath.Join(source, "payload"), "user.dcontext-test", []byte("xattr bytes"), 0); err != nil {
+		t.Skipf("user xattrs unavailable: %v", err)
 	}
 	if err := os.Symlink("payload", filepath.Join(source, "payload-link")); err != nil {
 		t.Fatal(err)
@@ -65,6 +69,11 @@ func TestRoundTripPreservesEnvironmentContentAndMetadata(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o640 {
 		t.Fatalf("mode = %o", info.Mode().Perm())
+	}
+	xattr := make([]byte, 64)
+	n, err := unix.Lgetxattr(filepath.Join(stage, "payload"), "user.dcontext-test", xattr)
+	if err != nil || string(xattr[:n]) != "xattr bytes" {
+		t.Fatalf("xattr = %q, err=%v", xattr[:n], err)
 	}
 }
 

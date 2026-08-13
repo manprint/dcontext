@@ -722,6 +722,9 @@ func extractPass(in io.Reader, stageDir string, inspection Inspection) error {
 			return ErrArchiveType
 		}
 	}
+	if _, err := io.Copy(io.Discard, dec); err != nil {
+		return fmt.Errorf("archive invalid during extraction: zstd stream: %w", err)
+	}
 	for i := len(directories) - 1; i >= 0; i-- {
 		h := directories[i]
 		rel := ""
