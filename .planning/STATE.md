@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: Core dind Environments
-current_phase: 02
-current_phase_name: create-version-pairing
+current_phase: 03
+current_phase_name: activate-deactivate-remove
 status: executing
-stopped_at: Phase 2 discussion complete (D-20..D-35)
-last_updated: "2026-08-13T14:39:16.856Z"
+stopped_at: Completed 03-01-PLAN.md
+last_updated: "2026-08-13T18:23:02.715Z"
 last_activity: 2026-08-13
 last_activity_desc: Phase 1 plans creati (01-01 tracer contract+registry, 01-02 list reconcile live)
 progress:
-  total_phases: 2
+  total_phases: 3
   completed_phases: 2
-  total_plans: 4
-  completed_plans: 4
+  total_plans: 6
+  completed_plans: 5
 ---
 
 # Project State
@@ -23,16 +23,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-13)
 
 **Core value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
-**Current focus:** Phase 02 — create-version-pairing
+**Current focus:** Phase 03 — activate-deactivate-remove
 
 ## Current Position
 
-Phase: 02 (create-version-pairing) — EXECUTING
-Plan: 1 of 2
-Status: Executing Phase 02
-Last activity: 2026-08-13 — Phase 02 execution resumed (wave continue)
+Phase: 03 (activate-deactivate-remove) — EXECUTING
+Plan: 2 of 2
+Status: Ready to execute
+Last activity: 2026-08-13 — Phase 03 execution started
 
-Progress: [██████████] 100%
+Progress: [████████░░] 83%
 
 ## Performance Metrics
 
@@ -54,6 +54,11 @@ Progress: [██████████] 100%
 - Trend: —
 
 *Updated after each plan completion*
+**Per-Plan Metrics:**
+
+| Plan | Duration | Tasks | Files |
+|------|----------|-------|-------|
+| Phase 03-activate-deactivate-remove P1 | 10 min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -68,6 +73,8 @@ Recent decisions affecting current work:
 - [Phase 2]: Phase 2: create decisions D-20..D-35 (port scan 2375+, dind auto-TLS, wait-ready 500ms/60s, teardown parziale, nomi regex+63+no-dcontext-)
 - [Phase ?]: Phase 2 plans approved
 - [Phase ?]: Phase 2 complete; CR-01 deferred to 999.x fresh-host test (daemon auto-pull confirmed architecture)
+- [Phase ?]: Phase 3 plan 1: guard Docker context mutations against all four override variables without leaking values
+- [Phase ?]: Phase 3 plan 1: use pinned host SDK for container lifecycle and re-exec plus config read-back for context changes
 
 ### Pending Todos
 
@@ -89,6 +96,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-13T11:00:01.046Z
-Stopped at: Phase 2 discussion complete (D-20..D-35)
-Resume file: .planning/phases/01-scaffold-registry-list/01-02-SUMMARY.md
+Last session: 2026-08-13T18:23:02.709Z
+Stopped at: Completed 03-01-PLAN.md
+Resume file: .planning/phases/03-activate-deactivate-remove/03-02-PLAN.md
