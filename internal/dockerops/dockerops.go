@@ -37,6 +37,18 @@ func (h *Host) Size(ctx context.Context, name string) (string, error) {
 	return SizeViaExec(ctx, h.c, name)
 }
 
+// DistributionInspect reports the manifest digest for a registry reference
+// (D-35). Errors are mapped by the package wrapper: manifest-unknown becomes
+// ErrTagNotFound (Pitfall 4).
+func (h *Host) DistributionInspect(ctx context.Context, ref string) (client.DistributionInspectResult, error) {
+	return DistributionInspect(ctx, h.c, ref)
+}
+
+// ServerVersion reports the host daemon version (VER-01, D-35).
+func (h *Host) ServerVersion(ctx context.Context) (client.ServerVersionResult, error) {
+	return h.c.ServerVersion(ctx, client.ServerVersionOptions{})
+}
+
 // Close releases the underlying client connection.
 func (h *Host) Close() error {
 	return h.c.Close()

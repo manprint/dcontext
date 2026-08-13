@@ -2,12 +2,13 @@ package create
 
 import (
 	"context"
+	"dcontext/internal/dockerops"
 	"errors"
 	"strings"
 	"testing"
 
-	"github.com/moby/moby/client"
 	"github.com/moby/moby/api/types/registry"
+	"github.com/moby/moby/client"
 	digest "github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -30,7 +31,7 @@ func (f *fakeDistributor) DistributionInspect(ctx context.Context, ref string, o
 	}
 	res, ok := f.results[ref]
 	if !ok {
-		return client.DistributionInspectResult{}, ErrTagNotFound
+		return client.DistributionInspectResult{}, dockerops.ErrTagNotFound
 	}
 	return client.DistributionInspectResult{DistributionInspect: res}, nil
 }
@@ -88,20 +89,21 @@ func TestResolveTagChainWalk(t *testing.T) {
 }
 
 // TestResolveTagNoneExists: whole chain missing → clear error naming the
-// tried chain; no implicit latest fallback (D-35).
+// tried chain; no implicit latest fallback (D-35) — the error must state the
+// failure, and no tag/digest may be returned.
 func TestResolveTagNoneExists(t *testing.T) {
 	f := &fakeDistributor{}
-	_, _, err := ResolveTag(context.Background(), f, "29.7.2")
+	tag, dig, err := ResolveTag(context.Background(), f, "29.7.2")
 	if err == nil {
 		t.Fatal("ResolveTag = nil error, want error (no tag in chain)")
+	}
+	if tag != "" || dig != "" {
+		t.Fatalf("ResolveTag = (%q, %q), want empty results on failure — no implicit latest fallback (D-35)", tag, dig)
 	}
 	for _, cand := range []string{"docker:29.7.2-dind", "docker:29.7-dind", "docker:29-dind"} {
 		if !strings.Contains(err.Error(), cand) {
 			t.Errorf("error %q does not name tried candidate %q", err, cand)
 		}
-	}
-	if strings.Contains(err.Error(), "latest") {
-		t.Errorf("error %q mentions latest — implicit fallback forbidden (D-35)", err)
 	}
 }
 
@@ -121,8 +123,8 @@ func TestResolveTagPropagatesNetworkError(t *testing.T) {
 	if !strings.Contains(err.Error(), "connection refused") {
 		t.Fatalf("ResolveTag error = %v, want the original network error propagated", err)
 	}
-	if errors.Is(err, ErrTagNotFound) {
-		t.Fatal("network error must not map to ErrTagNotFound (Pitfall 4)")
+	if errors.Is(err, dockerops.ErrTagNotFound) {
+		t.Fatal("network error must not map to dockerops.ErrTagNotFound (Pitfall 4)")
 	}
 }
 
