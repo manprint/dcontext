@@ -5,15 +5,15 @@ milestone_name: Core dind Environments
 current_phase: 4
 current_phase_name: Export, Import & Locking
 status: planning
-stopped_at: Phase 4 context gathered
-last_updated: "2026-08-13T20:11:23.038Z"
+stopped_at: Halted at 04-01 Task 3 provenance checkpoint
+last_updated: "2026-08-13T23:31:01.210Z"
 last_activity: 2026-08-13
 last_activity_desc: Phase 1 plans creati (01-01 tracer contract+registry, 01-02 list reconcile live)
 progress:
   total_phases: 4
   completed_phases: 3
-  total_plans: 7
-  completed_plans: 7
+  total_plans: 11
+  completed_plans: 8
 ---
 
 # Project State
@@ -82,6 +82,8 @@ Recent decisions affecting current work:
 - [Phase ?]: UAT cleanup restores default and uses default host context for inspection.
 - [Phase 03]: Normal remove confirmation runs before teardown and zero-value callback fails closed — Prevents destructive direct lifecycle calls without explicit confirmation while preserving force bypass
 - [Phase 03]: Force removal skips confirmation and retains existing guards and teardown order — Explicit non-interactive authority must not regress D-37/D-38/D-39/D-40 recovery
+- [Phase ?]: Phase 04-01: use short global reservation plus sorted nonblocking per-environment locks; retain only per-environment locks across long mutation work.
+- [Phase ?]: Phase 04-01: guard, validate, derive paths, acquire locks, then construct pinned host for all mutators; list remains lock-free.
 
 ### Pending Todos
 
@@ -92,6 +94,7 @@ None yet.
 - [Phase 2]: Ricerca flag — decisione TLS finale (SAN entrypoint dind), allocazione porta, storage driver: serve spike su dind reale in planning
 - [Phase 4]: Ricerca flag — cleanup stale-state containerd post-import (confidenza MEDIUM), golden test cross-version
 - [Phase 1]: Gap ricerca — floor Go ≥1.25.9 (CVE-2026-32288) e SDK moby con negoziazione bounded [1.41, 1.51] (host 20.x): da fissare al planning di Phase 1
+- Phase 04-01 halted at Task 3 provenance checkpoint: human approval required for github.com/klauspost/compress v1.19.2 before Plan 04-02.
 
 ## Deferred Items
 
@@ -103,6 +106,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-13T20:11:23.032Z
-Stopped at: Phase 4 context gathered
-Resume file: .planning/phases/04-export-import-locking/04-CONTEXT.md
+Last session: 2026-08-13T23:31:01.200Z
+Stopped at: Halted at 04-01 Task 3 provenance checkpoint
+Resume file: .planning/phases/04-export-import-locking/04-01-SUMMARY.md
