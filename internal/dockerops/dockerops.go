@@ -14,6 +14,7 @@ import (
 // (testability seam).
 type Host struct {
 	c *client.Client
+	api archiveDockerAPI
 }
 
 // NewHost creates a Host backed by the pinned host-socket client (SEC-03).
