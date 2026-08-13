@@ -86,6 +86,12 @@ func (h *Host) StopContainer(ctx context.Context, name string, timeoutSec int) e
 	return StopContainer(ctx, h.c, name, timeoutSec)
 }
 
+// RemoveDataDir removes root-owned dind data through a pinned host helper
+// container (STATE-04).
+func (h *Host) RemoveDataDir(ctx context.Context, path string) error {
+	return RemoveDataDir(ctx, h.c, path)
+}
+
 // Close releases the underlying client connection.
 func (h *Host) Close() error {
 	return h.c.Close()

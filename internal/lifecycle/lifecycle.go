@@ -29,6 +29,7 @@ type HostOps interface {
 	ContainerState(ctx context.Context, name string) (dockerops.ContainerState, error)
 	StartContainer(ctx context.Context, name string) error
 	StopContainer(ctx context.Context, name string, timeoutSec int) error
+	RemoveDataDir(ctx context.Context, path string) error
 }
 
 // CtxOps is the Docker context-store surface used by lifecycle operations.

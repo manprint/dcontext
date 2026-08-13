@@ -3,6 +3,8 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,14 +13,16 @@ import (
 )
 
 type lifecycleHostFake struct {
-	state       dockerops.ContainerState
-	stateErr    error
-	startErr    error
-	stopErr     error
-	stateCalls  []string
-	startCalls  []string
-	stopCalls   []string
-	stopTimeout []int
+	state          dockerops.ContainerState
+	stateErr       error
+	startErr       error
+	stopErr        error
+	removeDirErr   error
+	stateCalls     []string
+	startCalls     []string
+	stopCalls      []string
+	stopTimeout    []int
+	removeDirCalls []string
 }
 
 func (f *lifecycleHostFake) ContainerState(_ context.Context, name string) (dockerops.ContainerState, error) {
@@ -43,12 +47,21 @@ func (f *lifecycleHostFake) StopContainer(_ context.Context, name string, timeou
 	return f.stopErr
 }
 
+func (f *lifecycleHostFake) RemoveDataDir(_ context.Context, path string) error {
+	f.removeDirCalls = append(f.removeDirCalls, path)
+	for _, child := range []string{"data", "certs"} {
+		_ = os.RemoveAll(filepath.Join(path, child))
+	}
+	return f.removeDirErr
+}
+
 type lifecycleContextFake struct {
-	current    string
-	currentErr error
-	useErr     map[string]error
-	removeErr  error
-	useCalls   []string
+	current     string
+	currentErr  error
+	useErr      map[string]error
+	removeErr   error
+	useCalls    []string
+	removeCalls []string
 }
 
 func (f *lifecycleContextFake) Current() (string, error) {
@@ -67,7 +80,8 @@ func (f *lifecycleContextFake) Use(_ context.Context, name string) error {
 	return nil
 }
 
-func (f *lifecycleContextFake) Remove(_ context.Context, _ string) error {
+func (f *lifecycleContextFake) Remove(_ context.Context, name string) error {
+	f.removeCalls = append(f.removeCalls, name)
 	return f.removeErr
 }
 
