@@ -17,7 +17,7 @@ affects: [04-02 archive export, 04-03 import, STATE-02]
 actuals:
   tokens: 6051
   tasks: 3
-  commits: 7
+  commits: 9
 
 tech-stack:
   added: []
@@ -170,7 +170,7 @@ status: complete
 
 **Plan metadata:** final closeout recorded in separate metadata commit.
 
-Metadata commits: `f91f951` (initial checkpoint summary), `573aed9` (final closeout), `5ec6b1e` (shared requirement gate), `2ed2ec0` (state metadata repair documentation).
+Metadata commits: `f91f951` (initial checkpoint summary), `573aed9` (closeout), `5ec6b1e` (shared requirement gate), `2ed2ec0` (state metadata repair documentation), `746e9c3` (summary metrics), plus final metadata closeout commit.
 
 ## Files Created/Modified
 
