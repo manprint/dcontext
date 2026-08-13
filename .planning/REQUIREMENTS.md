@@ -14,8 +14,8 @@ Requisiti per milestone v1.0 "Core dind Environments". Ogni requisito mappa a un
 - [x] **LIFE-03**: User can deactivate an environment with `dcontext deactivate [name]` — ripristina il context precedente registrato all'attivazione (non `default`), ferma il container
 - [ ] **LIFE-04**: User can list environments with `dcontext list` — tabella con NAME, STATUS, ACTIVE (`*`), VERSION, IMAGE, SIZE, CREATED; supporta `--format table|json`, `-q`
 - [x] **LIFE-05**: User can remove an environment with `dcontext remove [name]` — blocco se attivo, conferma (o `--force`), pulizia container + context + dir dati
-- [ ] **LIFE-06**: User can export an environment to tar.zstd (`dcontext export [name]`) — dind fermo, stream in Go puro, naming `<name>-<timestamp>.tar.zst`
-- [ ] **LIFE-07**: User can import an environment from tar.zstd (`dcontext import <file>`) — blocco su nome esistente salvo `--force`, rollback completo su fallimento
+- [x] **LIFE-06**: User can export an environment to tar.zstd (`dcontext export [name]`) — dind fermo, stream in Go puro, naming `<name>-<timestamp>.tar.zst`
+- [x] **LIFE-07**: User can import an environment from tar.zstd (`dcontext import <file>`) — blocco su nome esistente salvo `--force`, rollback completo su fallimento
 - [ ] **LIFE-08**: User can give environments names validi `[a-z0-9._-]` — nomi invalidi rifiutati con errore chiaro
 
 ### Versione
@@ -28,7 +28,7 @@ Requisiti per milestone v1.0 "Core dind Environments". Ogni requisito mappa a un
 - [x] **SEC-01**: User cannot activate while `DOCKER_HOST`/`DOCKER_CONTEXT` are set — blocco con errore e istruzione `unset`
 - [ ] **SEC-02**: User gets a secure environment by default — TLS dind ON con SAN `127.0.0.1`, certificati persistiti (bind mount `/certs`), context con cert paths, daemon esposto solo su loopback
 - [ ] **SEC-03**: Plugin never operates on the wrong daemon — operazioni host via client pinnato a `unix:///var/run/docker.sock` (mai client ambientale che segue il context)
-- [ ] **SEC-04**: User data is safe on export/import — validazione anti tar-slip, verifica archive (`zstd -t` + lista contenuti), operazioni atomiche
+- [x] **SEC-04**: User data is safe on export/import — validazione anti tar-slip, verifica archive (`zstd -t` + lista contenuti), operazioni atomiche
 
 ### Stato e Affidabilità
 
@@ -77,15 +77,15 @@ Popolata durante la creazione del roadmap.
 | LIFE-03 | Phase 3 | Complete |
 | LIFE-04 | Phase 1 | Pending |
 | LIFE-05 | Phase 3 | Complete |
-| LIFE-06 | Phase 4 | Pending |
-| LIFE-07 | Phase 4 | Pending |
+| LIFE-06 | Phase 4 | Complete |
+| LIFE-07 | Phase 4 | Complete |
 | LIFE-08 | Phase 2 | Pending |
 | VER-01 | Phase 2 | Pending |
 | VER-02 | Phase 1 | Pending |
 | SEC-01 | Phase 3 | Complete |
 | SEC-02 | Phase 2 | Pending |
 | SEC-03 | Phase 1 | Pending |
-| SEC-04 | Phase 4 | Pending |
+| SEC-04 | Phase 4 | Complete |
 | STATE-01 | Phase 1 | Pending |
 | STATE-02 | Phase 4 | Gaps Found |
 | STATE-03 | Phase 2 | Pending |

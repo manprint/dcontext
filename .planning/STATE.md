@@ -5,15 +5,15 @@ milestone_name: Core dind Environments
 current_phase: 4
 current_phase_name: Export, Import & Locking
 status: executing
-stopped_at: Completed 04-01-PLAN.md
-last_updated: "2026-08-13T23:35:15.607Z"
+stopped_at: Completed 04-02-PLAN.md
+last_updated: "2026-08-13T23:52:31.952Z"
 last_activity: 2026-08-13
 last_activity_desc: Phase 1 plans creati (01-01 tracer contract+registry, 01-02 list reconcile live)
 progress:
   total_phases: 4
   completed_phases: 3
   total_plans: 11
-  completed_plans: 8
+  completed_plans: 9
 ---
 
 # Project State
@@ -28,11 +28,11 @@ See: .planning/PROJECT.md (updated 2026-08-13)
 ## Current Position
 
 Phase: 4 — Export, Import & Locking
-Plan: 2 of 4
+Plan: 3 of 4
 Status: Ready to execute
 Last activity: 2026-08-13 — Phase 03 complete, transitioned to Phase 4
 
-Progress: [███████░░░] 73%
+Progress: [████████░░] 82%
 
 ## Performance Metrics
 
@@ -62,6 +62,7 @@ Progress: [███████░░░] 73%
 | Phase 03 P02 | 44 min | 3 tasks | 17 files |
 | Phase 03 P03 | 8 min | 3 tasks | 8 files |
 | Phase 04 P01 | 27 min | 3 tasks | 8 files |
+| Phase 04 P02 | session | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -86,6 +87,8 @@ Recent decisions affecting current work:
 - [Phase ?]: Phase 04-01: use short global reservation plus sorted nonblocking per-environment locks; retain only per-environment locks across long mutation work.
 - [Phase ?]: Phase 04-01: guard, validate, derive paths, acquire locks, then construct pinned host for all mutators; list remains lock-free.
 - [Phase ?]: Phase 04-01 Task 3: user approved github.com/klauspost/compress v1.19.2 provenance; dependency installation remains deferred to Plan 04-02.
+- [Phase ?]: Plan 04-02 uses streaming PAX/zstd with complete inspection before staged extraction.
+- [Phase ?]: Required Linux xattr/ACL metadata failures are fatal; helper stdout/stderr stay separated with observed-ID cleanup.
 
 ### Pending Todos
 
@@ -107,6 +110,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-13T23:34:13.828Z
-Stopped at: Completed 04-01-PLAN.md
+Last session: 2026-08-13T23:52:31.945Z
+Stopped at: Completed 04-02-PLAN.md
 Resume file: None
