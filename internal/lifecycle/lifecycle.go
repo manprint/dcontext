@@ -1,0 +1,117 @@
+// Package lifecycle contains framework-free activate/deactivate orchestration.
+package lifecycle
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+
+	"dcontext/internal/contextops"
+	"dcontext/internal/create"
+	"dcontext/internal/dockerops"
+	"dcontext/internal/registry"
+)
+
+// RunOptions carries injectable lifecycle dependencies. Production callers wire
+// dockerops.Host and the context-store adapter; tests provide narrow fakes.
+type RunOptions struct {
+	Stderr io.Writer
+	Host   HostOps
+	Ctx    CtxOps
+	State  StateOps
+	Waiter Waiter
+}
+
+// HostOps is the pinned host-daemon surface used by lifecycle operations.
+type HostOps interface {
+	ContainerState(ctx context.Context, name string) (dockerops.ContainerState, error)
+	StartContainer(ctx context.Context, name string) error
+	StopContainer(ctx context.Context, name string, timeoutSec int) error
+}
+
+// CtxOps is the Docker context-store surface used by lifecycle operations.
+type CtxOps interface {
+	Current() (string, error)
+	Use(ctx context.Context, name string) error
+	Remove(ctx context.Context, name string) error
+}
+
+// StateOps isolates env.json persistence from lifecycle orchestration.
+type StateOps interface {
+	Read(path string) (registry.Env, error)
+	Write(path string, env registry.Env) error
+}
+
+// Waiter waits for an environment daemon to answer over its TLS endpoint.
+type Waiter interface {
+	WaitReady(ctx context.Context, port int, certDir string) error
+}
+
+type waiterFunc func(context.Context, int, string) error
+
+func (f waiterFunc) WaitReady(ctx context.Context, port int, certDir string) error {
+	return f(ctx, port, certDir)
+}
+
+type contextAdapter struct{}
+
+func (contextAdapter) Current() (string, error) {
+	return contextops.CurrentContext()
+}
+
+func (contextAdapter) Use(ctx context.Context, name string) error {
+	return contextops.Use(ctx, name)
+}
+
+func (contextAdapter) Remove(ctx context.Context, name string) error {
+	return contextops.Remove(ctx, name)
+}
+
+type stateAdapter struct{}
+
+func (stateAdapter) Read(path string) (registry.Env, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return registry.Env{}, err
+	}
+	var env registry.Env
+	if err := json.Unmarshal(b, &env); err != nil {
+		return registry.Env{}, err
+	}
+	return env, nil
+}
+
+func (stateAdapter) Write(path string, env registry.Env) error {
+	return registry.WriteEnv(path, env)
+}
+
+func (o RunOptions) withDefaults() RunOptions {
+	if o.Stderr == nil {
+		o.Stderr = io.Discard
+	}
+	if o.Ctx == nil {
+		o.Ctx = contextAdapter{}
+	}
+	if o.State == nil {
+		o.State = stateAdapter{}
+	}
+	if o.Waiter == nil {
+		o.Waiter = waiterFunc(create.WaitReady)
+	}
+	return o
+}
+
+// Guard blocks mutating lifecycle commands when ambient Docker environment
+// variables override context selection. Read-only callers pass mutating=false.
+func Guard(ctx context.Context, mutating bool) error {
+	_ = ctx
+	if !mutating {
+		return nil
+	}
+	if err := contextops.CheckEnvVars(); err != nil {
+		return fmt.Errorf("docker context guard: %w", err)
+	}
+	return nil
+}
