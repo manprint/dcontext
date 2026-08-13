@@ -17,5 +17,8 @@ func newRootCmd() *cobra.Command {
 	}
 	root.AddCommand(newListCommand())
 	root.AddCommand(newCreateCommand())
+	root.AddCommand(newActivateCommand())
+	root.AddCommand(newDeactivateCommand())
+	root.AddCommand(newRemoveCommand())
 	return root
 }
