@@ -12,6 +12,13 @@ import (
 
 type cliLifecycleCtxOps struct{}
 
+func (cliLifecycleCtxOps) Exists(ctx context.Context, name string) (bool, error) {
+	return contextops.ContextExists(ctx, name)
+}
+func (cliLifecycleCtxOps) Create(ctx context.Context, name string, port int, certDir string) error {
+	return contextops.Create(ctx, name, port, certDir)
+}
+
 func (cliLifecycleCtxOps) Current() (string, error) { return contextops.CurrentContext() }
 func (cliLifecycleCtxOps) Use(ctx context.Context, name string) error {
 	return contextops.Use(ctx, name)
