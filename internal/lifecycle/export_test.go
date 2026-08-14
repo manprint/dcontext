@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"dcontext/internal/archive"
@@ -36,10 +37,22 @@ func (f *exportArchiveFake) Inspect(io.Reader) (archive.Inspection, error) {
 type exportPackerFake struct {
 	called bool
 	err    error
+	writer io.Writer
+	write  []byte
+	signal func()
 }
 
-func (f *exportPackerFake) PackEnvironment(context.Context, string, string, archive.SourceIdentity, io.Writer) error {
+func (f *exportPackerFake) PackEnvironment(_ context.Context, _ string, _ string, _ archive.SourceIdentity, writer io.Writer) error {
 	f.called = true
+	f.writer = writer
+	if f.write != nil {
+		if _, err := writer.Write(f.write); err != nil {
+			return err
+		}
+	}
+	if f.signal != nil {
+		f.signal()
+	}
 	return f.err
 }
 
@@ -126,5 +139,45 @@ func TestExportChangedSourceImmediatelyBeforePackLeavesNoArchive(t *testing.T) {
 	}
 	if packer.called || pathExists(output) {
 		t.Fatalf("changed source must not pack or leave output: packed=%t output=%t", packer.called, pathExists(output))
+	}
+}
+
+func stdoutExportOptions(host HostOps, ctx CtxOps, state StateOps, archiveOps ArchiveOps, packer ArchivePacker, stdout, stderr io.Writer) RunOptions {
+	opts := exportOptions(host, ctx, state, archiveOps, packer)
+	opts.Stdout = stdout
+	opts.Stderr = stderr
+	return opts
+}
+
+func TestExportToStdoutUsesConfiguredWritersAndNoFile(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	exportEnv(t, root, "demo", registry.Env{SchemaVersion: registry.EnvSchemaVersion, Name: "demo", Status: "stopped"})
+	identity := archive.SourceIdentity{Device: 1, Inode: 2, Size: 3, ModTimeUnixNano: 4, EnvJSONSHA256: "hash"}
+	archiveOps := &exportArchiveFake{identities: []archive.SourceIdentity{identity, identity, identity}}
+	packer := &exportPackerFake{write: []byte("archive")}
+	stdout, stderr := &strings.Builder{}, &strings.Builder{}
+	err := ExportToStdout(context.Background(), root, "demo", stdoutExportOptions(&lifecycleHostFake{state: dockerops.ContainerState{Exists: true}}, &lifecycleContextFake{current: "default"}, stateAdapter{}, archiveOps, packer, stdout, stderr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stdout.String() != "archive" || !strings.Contains(stderr.String(), "exported to stdout") {
+		t.Fatalf("stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+	if pathExists(filepath.Join(root, "demo-archive.tar.zst")) {
+		t.Fatal("stdout export created archive path")
+	}
+	if packer.writer != stdout {
+		t.Fatal("packer did not receive configured stdout")
+	}
+}
+
+func TestPackWithSIGPIPEClassificationAndCleanup(t *testing.T) {
+	channelFactory := func() chan os.Signal { return make(chan os.Signal, 1) }
+	if err := packWithSIGPIPE(func() error { return syscall.EPIPE }, func(chan<- os.Signal, ...os.Signal) {}, channelFactory); err != nil {
+		t.Fatalf("EPIPE = %v", err)
+	}
+	if err := packWithSIGPIPE(func() error { return errors.New("sentinel") }, func(ch chan<- os.Signal, _ ...os.Signal) { ch <- syscall.SIGPIPE }, channelFactory); err == nil || err.Error() != "sentinel" {
+		t.Fatalf("non-EPIPE = %v", err)
 	}
 }

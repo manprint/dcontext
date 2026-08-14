@@ -26,6 +26,11 @@ func TestExportAndImportCommandsHaveExactArgumentsAndForceFlag(t *testing.T) {
 	if flag == nil || flag.Shorthand != "f" {
 		t.Fatalf("import force flag not wired: %#v", flag)
 	}
+	export := newExportCommand()
+	stdout := export.Flags().Lookup("stdout")
+	if stdout == nil || stdout.DefValue != "false" || stdout.Usage != "write archive to stdout for piping" {
+		t.Fatalf("export stdout flag not wired correctly: %#v", stdout)
+	}
 }
 
 func TestExportImportCommandsGuardWithoutLeakingOverrideValues(t *testing.T) {
