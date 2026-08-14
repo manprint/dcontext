@@ -138,7 +138,7 @@ status: complete
 ## Task Commits
 
 1. **Task 1: Give create shared global acquisition and durable port handoff** — `c193cc8` (feat)
-2. **Task 2: Make t-12 observable, failure-safe, and repeatable** — `20d523d` (test), `d176f40` (test), `ebc3f70` (fix)
+2. **Task 2: Make t-12 observable, failure-safe, and repeatable** — `20d523d` (test), `d176f40` (test), `ebc3f70` (fix), `628c97d` (fix)
 
 **Plan metadata:** pending final GSD metadata commit.
 
@@ -171,7 +171,6 @@ status: complete
 - **Verification:** Required three rounds and five additional three-round invocations passed; `go test`, vet, build, and strict regression passed.
 - **Committed in:** `20d523d`, `d176f40`, `ebc3f70`.
 
-**Total deviations:** 2 auto-fixed (Rule 1: 2).
 **2. [Rule 2 - Lock ordering] Keep shared reservation ahead of lock-parent setup**
 - **Found during:** Final task review.
 - **Issue:** Create-specific path initially created `stateRoot/locks` before taking global reservation, weakening the canonical global-first ordering during initialization.
@@ -181,6 +180,8 @@ status: complete
 - **Committed in:** `628c97d`.
 
 **Impact:** Required lock-order hardening and UAT host-clean assertion; no architectural scope expansion.
+
+**Total deviations:** 2 auto-fixed (Rule 1: 1, Rule 2: 1).
 
 ## Issues Encountered
 
@@ -206,7 +207,7 @@ Ready for downstream Phase 4 re-verification and Plan 04-07. Do not treat this s
 ## Self-Check: PASSED
 
 - All seven planned production/test/UAT artifacts and this summary exist.
-- Task commits `c193cc8`, `20d523d`, `d176f40`, and `ebc3f70` exist.
+- Task commits `c193cc8`, `20d523d`, `d176f40`, `ebc3f70`, and `628c97d` exist.
 - Coverage entries are automated and set `human_judgment: false`.
 - Required full Go build/test/vet, lock/process tests, strict regression, direct t-12, and repeated t-12 proof passed.
 - `04-VERIFICATION.md` was not edited.
