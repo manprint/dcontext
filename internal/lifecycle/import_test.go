@@ -231,3 +231,22 @@ func TestImportImageMismatchLeavesOldResourcesUntouched(t *testing.T) {
 		t.Fatalf("image preflight mutated old resources: stops=%v removes=%v contexts=%v extract=%d", host.stopCalls, host.removeCalls, ctxOps.removeCalls, extractor.calls)
 	}
 }
+
+func TestSourcePathReplacementDoesNotChangeSpoolBytes(t *testing.T) {
+	source := validImportSource(t, "demo")
+	defer source.Close()
+	path := source.SourcePath
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := SourcePathChanged(path, source)
+	if err != nil || !changed {
+		t.Fatalf("replacement identity = changed:%t err:%v", changed, err)
+	}
+	if err := reinspectSource(source); err != nil {
+		t.Fatalf("immutable spool should remain valid after path replacement: %v", err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/moby/moby/client"
 
@@ -25,6 +26,15 @@ type ImportSource struct {
 	File        *os.File
 	Inspection  archive.Inspection
 	ArchiveHash string
+	SourcePath  string
+	FileID      FileIdentity
+}
+
+type FileIdentity struct {
+	Device  uint64
+	Inode   uint64
+	Size    int64
+	ModTime int64
 }
 
 // SpoolImport validates a regular seekable input and copies it to a private
@@ -75,7 +85,44 @@ func SpoolImport(input *os.File) (*ImportSource, error) {
 		return nil, err
 	}
 	remove = false
-	return &ImportSource{File: spool, Inspection: inspection, ArchiveHash: hash}, nil
+	return &ImportSource{File: spool, Inspection: inspection, ArchiveHash: hash, SourcePath: input.Name(), FileID: fileIdentity(info)}, nil
+}
+
+func fileIdentity(info os.FileInfo) FileIdentity {
+	identity := FileIdentity{Size: info.Size(), ModTime: info.ModTime().UnixNano()}
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		identity.Device = uint64(stat.Dev)
+		identity.Inode = uint64(stat.Ino)
+	}
+	return identity
+}
+
+// SourcePathChanged detects replacement or mutation of the caller's original
+// pathname without ever using that pathname for extraction.
+func SourcePathChanged(path string, source *ImportSource) (bool, error) {
+	if source == nil {
+		return true, errors.New("import source is required")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return true, nil
+		}
+		return false, err
+	}
+	if !info.Mode().IsRegular() || fileIdentity(info) != source.FileID {
+		return true, nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	hash, hashErr := hashSeekable(file)
+	_ = file.Close()
+	if hashErr != nil {
+		return false, hashErr
+	}
+	return hash != source.ArchiveHash, nil
 }
 
 // InspectImportPath is a read-only convenience for command and tests that
@@ -355,7 +402,19 @@ func forceImport(ctx context.Context, root, name, staged string, newEnv registry
 			if cfg.Name == "" {
 				cfg = dockerops.EnvContainerConfig(ctxName, imageReference(oldEnv), filepath.Join(envDir, "data"), filepath.Join(envDir, "certs"), oldEnv.Port)
 			}
-			if _, e := runner.RunContainer(ctx, cfg); e != nil {
+			var e error
+			if oldState.Running {
+				_, e = runner.RunContainer(ctx, cfg)
+			} else {
+				if creator, ok := opts.Host.(interface {
+					CreateContainer(context.Context, client.ContainerCreateOptions) (string, error)
+				}); ok {
+					_, e = creator.CreateContainer(ctx, cfg)
+				} else {
+					e = errors.New("container creator unavailable for stopped journal state")
+				}
+			}
+			if e != nil {
 				errs = append(errs, "rollback recreate old container: "+e.Error())
 			}
 		}

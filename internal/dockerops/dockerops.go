@@ -89,6 +89,16 @@ func (h *Host) RunContainer(ctx context.Context, cfg client.ContainerCreateOptio
 	return RunContainer(ctx, h.c, cfg)
 }
 
+// CreateContainer creates without starting. Import rollback uses this for an
+// originally stopped container so journal restoration preserves its state.
+func (h *Host) CreateContainer(ctx context.Context, cfg client.ContainerCreateOptions) (string, error) {
+	created, err := h.c.ContainerCreate(ctx, cfg)
+	if err != nil {
+		return "", err
+	}
+	return created.ID, nil
+}
+
 // RemoveContainer forcibly removes a container by observed ID (idempotent
 // teardown, Pattern 4).
 func (h *Host) RemoveContainer(ctx context.Context, id string) error {
