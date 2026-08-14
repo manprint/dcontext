@@ -13,7 +13,7 @@ provides:
   - make test-all propagation and Phase 4 UAT evidence
 affects: [phase verification, milestone ship gate]
 actuals:
-  tokens: 26000
+  tokens: 29134
   tasks: 3
   commits: 5
 tech-stack:
@@ -152,7 +152,7 @@ status: complete
 
 The implementation was committed atomically because shared harness, runner contract, production helper path, and five scenarios form one executable gate.
 
-**Plan metadata:** `6846774`, `a6bda8c`, `3686bdd`, and final summary metric correction commit.
+**Plan metadata:** `6846774`, `a6bda8c`, `3686bdd`, `7f31901` (docs/state/roadmap closeout and metrics).
 
 ## Verification Results
 
