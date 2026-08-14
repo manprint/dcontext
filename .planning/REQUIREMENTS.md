@@ -9,16 +9,16 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Import
 
-- [ ] **IMP-01**: User can import with custom name via `--name <env>` flag
-- [ ] **IMP-02**: User can import from stdin via pipe (e.g., `rclone cat backup.tar.zstd | docker dcontext import`)
-- [ ] **IMP-03**: Import from stdin buffers to temp file for archive validation (non-seekable reader support)
-- [ ] **IMP-04**: Import detects TTY on stdin and warns user instead of hanging
+- [x] **IMP-01**: User can import with custom name via `--name <env>` flag
+- [x] **IMP-02**: User can import from stdin via pipe (e.g., `rclone cat backup.tar.zstd | docker dcontext import`)
+- [x] **IMP-03**: Import from stdin buffers to temp file for archive validation (non-seekable reader support)
+- [x] **IMP-04**: Import detects TTY on stdin and warns user instead of hanging
 
 ### Export
 
-- [ ] **EXP-01**: User can export to stdout via `--stdout` flag (e.g., `docker dcontext export --stdout myenv | rclone rcat remote:backup.tar.zstd`)
-- [ ] **EXP-02**: Export to stdout sends all status messages to stderr only
-- [ ] **EXP-03**: Export to stdout handles SIGPIPE gracefully (exit 0 on broken pipe)
+- [x] **EXP-01**: User can export to stdout via `--stdout` flag (e.g., `docker dcontext export --stdout myenv | rclone rcat remote:backup.tar.zstd`)
+- [x] **EXP-02**: Export to stdout sends all status messages to stderr only
+- [x] **EXP-03**: Export to stdout handles SIGPIPE gracefully (exit 0 on broken pipe)
 
 ### Testing
 
@@ -49,19 +49,20 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| IMP-01 | Phase 5 | Pending |
-| IMP-02 | Phase 5 | Pending |
-| IMP-03 | Phase 5 | Pending |
-| IMP-04 | Phase 5 | Pending |
-| EXP-01 | Phase 6 | Pending |
-| EXP-02 | Phase 6 | Pending |
-| EXP-03 | Phase 6 | Pending |
+| IMP-01 | Phase 5 | Complete |
+| IMP-02 | Phase 5 | Complete |
+| IMP-03 | Phase 5 | Complete |
+| IMP-04 | Phase 5 | Complete |
+| EXP-01 | Phase 6 | Complete |
+| EXP-02 | Phase 6 | Complete |
+| EXP-03 | Phase 6 | Complete |
 | TST-01 | Phase 7 | Pending |
 | TST-02 | Phase 7 | Pending |
 | TST-03 | Phase 7 | Pending |
 | TST-04 | Phase 7 | Pending |
 
 **Coverage:**
+
 - v1 requirements: 11 total
 - Mapped to phases: 11
 - Unmapped: 0 ✓
