@@ -37,10 +37,12 @@ assert_eq "${r2}" "0" "${ID} create ${E2} exit code"
 for log in "${OUT1}" "${ERR1}" "${OUT2}" "${ERR2}"; do
   [ -f "${log}" ] || fail "${ID}" "missing child log: ${log}"
 done
-for log in "${ERR1}" "${ERR2}"; do
+for log in "${OUT1}" "${ERR1}" "${OUT2}" "${ERR2}"; do
   content="$(cat "${log}")"
   assert_not_contains "${content}" "registry is busy" "${ID} registry lock diagnostic"
   assert_not_contains "${content}" "port probe" "${ID} port-bind diagnostic"
+  assert_not_contains "${content}" "address already in use" "${ID} port-bind diagnostic"
+  assert_not_contains "${content}" "EADDRINUSE" "${ID} port-bind diagnostic"
   assert_not_contains "${content}" "no free loopback port" "${ID} port exhaustion diagnostic"
   assert_not_contains "${content}" "readiness" "${ID} readiness diagnostic"
   assert_not_contains "${content}" "wait-ready" "${ID} wait-ready diagnostic"
@@ -79,4 +81,4 @@ for path in "${ENV_DIR1}" "${ENV_DIR2}"; do
 done
 [ "${cleanup_rc}" -eq 0 ] || fail "${ID}" "explicit owned-resource teardown failed"
 unregister_owned_fixture
-pass "${ID}"
+printf 'PASS %s: ports=%s,%s versions=%s,%s\n' "${ID}" "${port1}" "${port2}" "${v1}" "${v2}"

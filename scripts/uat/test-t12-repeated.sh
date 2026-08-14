@@ -17,19 +17,22 @@ for round in 1 2 3; do
   }
 
   set +e
-  output="$(UAT_WORK_DIR="${round_work}" bash "${ROOT}/scripts/uat/t-12-create-concurrent.sh" 2>&1)"
+  output="$(UAT_WORK_DIR="${round_work}" UAT_KEEP_WORK=1 bash "${ROOT}/scripts/uat/t-12-create-concurrent.sh" 2>&1)"
   rc=$?
   set -e
 
   if [ "${rc}" -ne 0 ]; then
     printf 'FAIL %s round %d: exit %d\n%s\n' "${ID}" "${round}" "${rc}" "${output}"
-    [ ! -e "${round_work}" ] || printf 'FAIL %s round %d: WORK residue: %s\n' "${ID}" "${round}" "${round_work}"
+    for log in "${round_work}"/*.stderr "${round_work}"/*.stdout; do
+      [ -f "${log}" ] || continue
+      printf '%s:\n' "${log}"
+      cat "${log}"
+    done
+    rm -rf "${round_work}"
     exit 1
   fi
-  if [ -e "${round_work}" ]; then
-    printf 'FAIL %s round %d: WORK residue: %s\n%s\n' "${ID}" "${round}" "${round_work}" "${output}"
-    exit 1
-  fi
+  printf '%s\n' "${output}"
+  rm -rf "${round_work}"
   printf 'PASS %s round %d\n' "${ID}" "${round}"
 done
 

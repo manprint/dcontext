@@ -215,6 +215,20 @@ func TestCreateMutationLocksIndependentNames(t *testing.T) {
 	}
 }
 
+func TestCreateMutationLocksAbsentRootCreatesNoEnvironmentRoot(t *testing.T) {
+	stateRoot := filepath.Join(t.TempDir(), "state")
+	locks, err := AcquireCreateMutationLocks(stateRoot, "absent-root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := locks.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(stateRoot, "environments")); !os.IsNotExist(err) {
+		t.Fatalf("create lock setup created environments root: %v", err)
+	}
+}
+
 func TestLockSubprocessHelper(t *testing.T) {
 	helper := os.Getenv("DCTX_LOCK_HELPER")
 	if helper == "" {
