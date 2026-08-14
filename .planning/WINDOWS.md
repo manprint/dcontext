@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 5
+open_count: 6
 waived_count: 0
 fixed_count: 0
-total_count: 5
-last_updated: 2026-08-14T00:47:33.327Z
+total_count: 6
+last_updated: 2026-08-14T01:42:48.942Z
 ---
 
 # Broken Windows Ledger
@@ -20,6 +20,7 @@ last_updated: 2026-08-14T00:47:33.327Z
 | 3 | 04 | deviation | internal/lifecycle/import.go | 1 | Added lifecycle archive/image/container seams required for validated import and rollback | open |  | 2026-08-14T00:47:33.161Z |  |
 | 4 | 04 | deviation | internal/lifecycle/import.go | 1 | Expanded force journal for current-context restoration and ownership-aware rollback | open |  | 2026-08-14T00:47:33.248Z |  |
 | 5 | 04 | deviation | cmd/dcontext/import.go | 1 | Added post-lock archive pathname identity recheck before host construction | open |  | 2026-08-14T00:47:33.327Z |  |
+| 6 | 04 | deviation | internal/dockerops/archive_helper.go | 112 | Live Docker helper binds private immutable spool pathname because cross-process /proc fd bind fails; lifecycle retains descriptor-backed validation. | open |  | 2026-08-14T01:42:48.942Z |  |
 
 ````json
 [
@@ -81,6 +82,18 @@ last_updated: 2026-08-14T00:47:33.327Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-08-14T00:47:33.327Z",
+    "resolved_at": null
+  },
+  {
+    "id": 6,
+    "kind": "deviation",
+    "phase": "04",
+    "file": "internal/dockerops/archive_helper.go",
+    "line": 112,
+    "description": "Live Docker helper binds private immutable spool pathname because cross-process /proc fd bind fails; lifecycle retains descriptor-backed validation.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-08-14T01:42:48.942Z",
     "resolved_at": null
   }
 ]
