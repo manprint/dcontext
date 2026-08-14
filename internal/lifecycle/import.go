@@ -375,7 +375,7 @@ func forceImport(ctx context.Context, root, name, staged string, newEnv registry
 	if pathExists(backup) {
 		return restoreCurrent(fmt.Errorf("import backup already exists: %s", backup))
 	}
-	oldStopped, oldCtxRemoved, swapped := false, false, false
+	oldStopped, oldContainerRemoved, oldCtxRemoved, swapped := false, false, false, false
 	ownedCtx, ownedContainer := false, ""
 	runner, runnerOK := opts.Host.(interface {
 		RunContainer(context.Context, client.ContainerCreateOptions) (string, error)
@@ -410,7 +410,16 @@ func forceImport(ctx context.Context, root, name, staged string, newEnv registry
 				errs = append(errs, "rollback recreate old context: "+e.Error())
 			}
 		}
-		if oldStopped && oldState.Exists && runnerOK {
+		if oldStopped && oldState.Exists && !oldContainerRemoved && oldState.Running {
+			if e := opts.Host.StartContainer(ctx, ctxName); e != nil {
+				errs = append(errs, "rollback restart old container: "+e.Error())
+			} else if oldState.Running {
+				if e := opts.Waiter.WaitReady(ctx, oldEnv.Port, filepath.Join(envDir, "certs")); e != nil {
+					errs = append(errs, "rollback wait old container: "+e.Error())
+				}
+			}
+		}
+		if oldContainerRemoved && oldState.Exists && runnerOK {
 			cfg := oldState.Config
 			if cfg.Name == "" {
 				cfg = dockerops.EnvContainerConfig(ctxName, imageReference(oldEnv), filepath.Join(envDir, "data"), filepath.Join(envDir, "certs"), oldEnv.Port)
@@ -445,10 +454,11 @@ func forceImport(ctx context.Context, root, name, staged string, newEnv registry
 		if err := opts.Host.StopContainer(ctx, ctxName, 10); err != nil {
 			return rollback(fmt.Errorf("stop old container: %w", err))
 		}
+		oldStopped = true
 		if err := opts.Host.RemoveContainer(ctx, ctxName); err != nil {
 			return rollback(fmt.Errorf("remove old container: %w", err))
 		}
-		oldStopped = true
+		oldContainerRemoved = true
 	}
 	if oldContext {
 		if err := ctxOps.Remove(ctx, ctxName); err != nil {
