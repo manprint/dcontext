@@ -12,19 +12,14 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 
 ### Validated
 
-(None yet — ship to validate)
+ - ✓ Plugin install/discovery, registry, live-reconciled list — v1.0
+ - ✓ Create, TLS, version pairing, persistence, rollback — v1.0
+ - ✓ Activate/deactivate/remove, guards, broken-state recovery — v1.0
+ - ✓ Export/import tar.zstd, metadata safety, atomic rollback, locking — v1.0
 
 ### Active
 
-- [ ] Plugin CLI Docker in Go, installabile in `~/.docker/cli-plugins/docker-dcontext`
-- [ ] `dcontext create [name]` — avvia ambiente dind con persistenza e context dedicato
-- [ ] `dcontext activate [name]` — attiva l'ambiente (switch context)
-- [ ] `dcontext deactivate [name]` — disattiva e ripristina il context precedente
-- [ ] `dcontext list` — elenca ambienti con stato, attività, dimensione, data creazione
-- [ ] `dcontext remove [name]` — rimuove ambiente (container + context + dati)
-- [ ] `dcontext export [name]` — esporta ambiente in tar.zstd
-- [ ] `dcontext import [name]` — importa ambiente da tar.zstd
-- [ ] Compatibilità con Docker CLI 27+ (formato plugin); demone dind appaiato alla versione del demone host
+(None — start next milestone with `/gsd-new-milestone`.)
 
 ### Out of Scope
 
@@ -54,17 +49,12 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 
 | Decision | Rationale | Outcome |
 |----------|-----------|---------|
-| Attivazione via docker context nativo | Un CLI plugin non può esportare env var nella shell padre; context è nativo, affidabile, persistente | — Pending |
-| Docker context custom + switch | Ripristino del context precedente in deactivate (non solo `default`) | — Pending |
-| Blocca activate se DOCKER_HOST/DOCKER_CONTEXT settate | Le env var sovrascrivono il context — activate sarebbe inefficace | — Pending |
-| deactivate stoppa il container dind | Risparmio risorse; riavvio automatico all'activate | — Pending |
-| remove blocca se ambiente attivo | Evita di rimuovere un ambiente in uso | — Pending |
-| remove con conferma sì/--force | Cancellazione irrecuperabile della directory dati | — Pending |
-| Persistenza su bind mount `~/.dcontext/environments/<name>/` | Export/import come tar diretto della directory; controllo diretto dei dati | — Pending |
-| Export = tar.zstd del filesystem con dind fermo | Semplice e completo (immagini, volumi, tutto incluso) | — Pending |
-| Import blocca se nome esiste, --force sovrascrive | Previene sovrascritture accidentali | — Pending |
-| dind appaiato alla versione del demone host | Coerenza client/demone; il plugin funziona con qualunque versione host | — Pending |
-| list ricca (stato, attivo, dimensione, data) | Utile per gestire più ambienti | — Pending |
+| Attivazione via docker context nativo | Un CLI plugin non può esportare env var nella shell padre | ✓ v1.0 |
+| Docker context custom + switch | Ripristino del context precedente in deactivate | ✓ v1.0 |
+| Blocca activate se override env vars settate | Le env var sovrascrivono il context | ✓ v1.0 |
+| Export/import su filesystem bind-mounted | Preserva dati dind e rende possibile tar.zstd | ✓ v1.0 |
+| Pull immagine prima del bootstrap | Cold-host create non deve usare immagine assente | ✓ v1.0 |
+| Lock globale breve + lock per ambiente/porta | Concorrenza deterministica senza corruzione | ✓ v1.0 |
 
 ## Testing & UAT Automation Contract
 
@@ -78,15 +68,20 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - **Vincolo hard:** nessun deliverable con `human_judgment: true` o `verification` vuota se esiste un modo per automatizzarlo. In caso contrario, motivazione obbligatoria.
 - **Nuovi comportamenti:** ogni nuova feature richiede il suo scenario `t-*.sh` (o unit test) PRIMA della chiusura del plan.
 
-## Current Milestone: v1.0 Core dind Environments
+## Current State: v1.0 Core dind Environments shipped 2026-08-14
 
-**Goal:** Plugin CLI Docker in Go per creare ambienti Docker isolati docker-in-docker, gestiti in modo affidabile e trasparente tramite docker context nativo.
+**Result:** 18/18 requirements satisfied; 4 phases, 15 plans, 31 tasks; fresh `make test-all` and strict t-01..t-26 pass with host/work cleanup.
 
 **Target features:**
 - create/activate/deactivate/list/remove ambienti dind con persistenza bind mount
-- export/import ambiente in tar.zstd
-- appaiamento versione dind ↔ demone host
-- blocco activate con errore chiaro se DOCKER_HOST/DOCKER_CONTEXT settate
+- export/import ambiente in tar.zstd con PAX xattr/ACL e rollback
+- appaiamento versione dind ↔ demone host e pull cold-host corretto
+- locking concorrente globale/per-env/per-porta
+
+## Next Milestone Goals
+
+- Define next release scope with `/gsd-new-milestone`.
+- Review deferred cleanup and unused seam debt before expanding feature surface.
 
 ## Evolution
 
@@ -106,4 +101,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-08-13 after milestone v1.0 start*
+*Last updated: 2026-08-14 after v1.0 milestone*
