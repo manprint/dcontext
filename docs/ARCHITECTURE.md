@@ -1,0 +1,316 @@
+<!-- generated-by: gsd-doc-writer -->
+# Architecture: dcontext
+
+## System overview
+
+dcontext is a Docker CLI plugin (`docker dcontext`) written in Go that manages
+isolated Docker environments on a single host. Each environment is a
+`docker:<version>-dind` container running a private dockerd daemon with its own
+data directory, its own TLS certificate pair, and a dedicated loopback TCP
+port. Environments are selected by switching Docker's current context through
+the CLI's own context store (`dcontext-<name>` contexts), so ordinary `docker`
+commands transparently run inside the selected environment.
+
+The system has three interacting stores:
+
+1. **Host Docker daemon** — reachable only through a client pinned to
+   `unix:///var/run/docker.sock` (`internal/dockerops`); the source of all
+   container lifecycle operations and the daemon that hosts every env's dind
+   container.
+2. **Per-environment state registry** — `~/.dcontext/environments/<name>/env.json`
+   (`internal/registry`), the authoritative record of each environment's
+   identity, version, status, loopback port claim, and image digest.
+3. **Docker context store** — written exclusively through re-exec of the
+   invoking `docker` CLI (`internal/contextops`); the mechanism by which an
+   environment becomes "active".
+
+Architectural style: layered command → orchestration → infrastructure
+packages, with consumer-side interface seams used for testability and a
+strict stdout/stderr discipline (stdout carries only render output, all
+diagnostics go to stderr).
+
+## Environment model
+
+Each environment is a directory under `~/.dcontext/environments/<name>/`; the
+directory name is the canonical environment identity (`internal/registry/env.go`):
+
+```
+~/.dcontext/
+├── .lock                 # global registry reservation (flock, transient)
+├── locks/<name>.lock     # per-environment mutation locks (flock)
+├── ports/<port>.lock     # per-port reservations held through daemon bind
+└── environments/
+    └── <name>/
+        ├── env.json      # schema version "1", mode 0600, atomic writes
+        ├── certs/        # entrypoint-generated TLS material
+        │   ├── client/{ca,cert,key}.pem
+        │   └── server/{ca,cert,key}.pem
+        └── data/         # dind storage root, bind-mounted to /var/lib/docker
+```
+
+`env.json` carries a versioned schema (`EnvSchemaVersion = "1"`) with fields:
+`schemaVersion`, `name`, `version` (dind version string), `createdAt`, `status`
+(`creating` / `running` / `stopped` / `removed`), `previousContext` (captured
+at first activation), `port` (D-20 loopback claim), and `digest` (resolved
+dind image manifest digest). Writes are atomic (same-directory temp + fsync +
+rename + dir fsync) and the file is never world-writable (mode 0600).
+Reads never take the global lock; only state-mutating commands lock.
+
+### Loopback port allocation
+
+`registry.ReservePort` (in `internal/registry/lock.go`) allocates from
+`2375..3374`. It consults **both** the persistent env.json claims of every
+registered environment (`claimedPorts` scans the registry) **and** a live
+socket probe on `127.0.0.1:<port>`. A stopped environment still owns its port
+— the env.json record is the persistent claim that outlives the transient
+create flock, so a second environment can never be allocated a port that a
+stopped environment will bind on next start (host networking: two dind
+daemons on one loopback address collide). The per-port flock is held until the
+daemon has bound the port (create's handoff from allocation to bind).
+
+## Component diagram
+
+```mermaid
+graph TD
+    CLI[docker CLI + plugin framework<br/>cmd/dcontext] --> REG[registry<br/>~/.dcontext state]
+    CLI --> CTXOPS[contextops<br/>docker context store via re-exec]
+    CLI --> OPS[dockerops<br/>pinned host socket client]
+
+    OPS --> HOST[(host dockerd<br/>unix:///var/run/docker.sock)]
+    HOST --> DIND[dind env containers<br/>dcontext-<name>, dcontext-<name>-bootstrap]
+    DIND --> ENVDAEMON[env dockerd<br/>127.0.0.1:port, TLS]
+    CTXOPS --> CTXSTORE[(docker context store<br/>dcontext-<name> entries)]
+
+    ENVDAEMON -. TLS ping / verify .-> CLI
+
+    subgraph create-pipeline [internal/create]
+        TAG[ResolveTag: docker:&lt;X.Y.Z&gt;-dind chain walk]
+    end
+
+    subgraph archive-engine [internal/archive]
+        PAX[PAX tar + zstd<br/>symlink/xattr/hardlink handling]
+    end
+
+    subgraph lifecycle [internal/lifecycle]
+        LIFECYCLE[activate / deactivate / remove / export / import]
+    end
+
+    CLI --> create-pipeline
+    CLI --> lifecycle
+    lifecycle --> archive-engine
+    lifecycle --> OPS
+    lifecycle --> CTXOPS
+```
+
+Data-flow direction: command layer (only layer touching the plugin SDK) →
+framework-free orchestration (`internal/lifecycle`, `internal/create`) →
+infrastructure (`dockerops` pinned client, `contextops` re-exec, `registry`
+state files). The environment daemon is contacted only via an explicit TLS
+client built from the env's certs — never via ambient clients that follow the
+current docker context (which would recurse into the env itself).
+
+## Data flow
+
+### Create pipeline (`internal/create/create.go`)
+
+Run in the locked write-ahead order (D-28); every failure after the
+`env.json(creating)` write rolls back only resources this run observed
+creating (ownership-aware, reverse creation order):
+
+1. **Validate name** (`create.ValidateName`): charset `[a-z0-9._-]`, max 63
+   chars, no `dcontext-` prefix — before any mutation.
+2. **Pre-checks**: env dir / container (`dcontext-<name>`) / context must not
+   already exist (exact-name container match via anchored regex — Docker's
+   `name` filter is a prefix match).
+3. **Version pairing** (`create.ResolveTag`): reads host daemon version, walks
+   `docker:<X.Y.Z>-dind → docker:<X.Y>-dind → docker:<X>-dind`, verifying each
+   candidate's manifest via `DistributionInspect` on the pinned host client;
+   captures the winning index digest. Missing tag continues the walk; there is
+   **no implicit `latest` fallback**.
+4. **Port allocation**: `registry.ReservePort` (persistent env.json claims +
+   live probe), holding the per-port flock through the daemon bind.
+5. **Write-ahead**: `env.json` with status `creating` is written before any
+   external mutation; the env dir is never deleted afterwards.
+6. **Pull**: the *resolved* dind image is pulled before any container
+   mutation (container create does not pull absent images).
+7. **Bootstrap certs**: short-lived `dcontext-<name>-bootstrap` container runs
+   the official dind entrypoint (default bridge network — its fixed
+   `0.0.0.0:2376` stays unreachable from the host) to generate TLS material
+   into `certs/`; the pipeline waits for all three client cert files before
+   removing the bootstrap by its observed ID.
+8. **Context create**: `docker context create dcontext-<name>` pointing at
+   `tcp://127.0.0.1:<port>` with the client cert paths
+   (`contextops.Create` re-exec).
+9. **Env container**: privileged, host network, `data/` → `/var/lib/docker`
+   and `certs/` → `/certs` binds, explicit dockerd CMD binding
+   `127.0.0.1:<port>` only (never `0.0.0.0`).
+10. **Wait-ready**: TLS ping every 500 ms until the daemon answers or 60 s
+    deadline (`create.WaitReady`); cert-existence pre-check first.
+11. **Pairing re-verify + commit**: env daemon version and storage driver read
+    over an explicit TLS client; `vfs` warns (never asserted otherwise);
+    `env.json` committed to `running`.
+12. **Success line** on stderr; stdout stays pure.
+
+### Activate (`internal/lifecycle/activate.go`)
+
+Guard (env-var override check) and preconditions run before mutation. If the
+container is stopped, `stopSamePortRivals` first deactivates **every other**
+environment whose env.json records the same loopback port and whose container
+is running (the registry scan is the authoritative port claim) — this makes
+activate a true switch and repairs envs created before registry-aware port
+allocation. The env container is started, TLS readiness is waited for, the
+docker context is switched to `dcontext-<name>` (verified by reading
+`currentContext` back), and `env.json` is committed to `running`.
+`previousContext` is captured only on first activation.
+
+### Deactivate (`internal/lifecycle/deactivate.go`)
+
+Restores the context captured at activation (a manually changed current
+context is warned about but never alters the restore target; missing previous
+context falls back to `default`), stops the container (10 s grace), commits
+`stopped`.
+
+### Remove (`internal/lifecycle/remove.go`)
+
+Safety order: stop container → switch away from `dcontext-<name>` context →
+remove context → remove dind data through a root helper container (dind
+writes root-owned files into the bind mount, so deletion from the plugin
+process is unreliable) → record terminal `removed` state and delete the env
+dir. `--force` permits removal of a running or unreadable environment but
+never bypasses a failed stop. Non-forced removal requires interactive
+confirmation.
+
+### Export (`internal/lifecycle/export.go` + `internal/archive`)
+
+Requires the environment to be stopped and not current. Validates local state
+(env.json schema, identity, status) and captures a `SourceIdentity` (device,
+inode, size, mtime, env.json SHA-256); revalidation happens before packing
+and again immediately before the first archive byte. Packing runs **inside a
+short-lived alpine helper container** (`dockerops.PackEnvironment`): the env
+dir and the plugin binary itself are read-only binds, the helper executes the
+binary's hidden `--archive-helper pack` mode, archive bytes are stdout and
+protocol diagnostics are stderr (marker-framed). The archive is PAX tar over
+streaming zstd (`internal/archive/archive.go`): symlinks are validated against
+root escape (absolute targets are rootfs-anchored — the tree is consumed as a
+container root), hardlinks are encoded as `TypeLink`, xattrs ride in
+`SCHILY.xattr.*` PAX records, special files (device nodes, sockets, FIFOs)
+inside the dind storage are skipped as runtime artifacts, and setuid/setgid/
+sticky modes are converted correctly for PAX. Output is written to a temp file
+in the output dir, fsynced, renamed to `<name>-<timestamp>.tar.zst`, and the
+directory is fsynced.
+
+### Import (`internal/lifecycle/import.go`)
+
+The original command-line pathname is never used for extraction:
+`SpoolImport` validates a regular seekable input, copies it to a private
+temporary spool (`.dcontext-import-*.spool`), and records its SHA-256 +
+file identity. `archive.Inspect` performs a complete, non-mutating validation
+pass (single root, entry bounds, path/type checks, symlink-escape checks,
+PAX metadata checks incl. ACL validation, env.json decode + identity match)
+and computes exact space requirements; a statfs-backed space check runs
+against the target filesystem before any mutation. `--force` replacement
+journals the old environment (container snapshot, context existence, env
+state, current-context) and restores it on rollback; without `--force`, any
+existing artifact is a hard error. Extraction happens inside the alpine
+helper (`--archive-helper extract`) into a sibling stage directory, then the
+stage is renamed into place. Image preflight (`preflightImage`) verifies the
+archived digest against the local image's repo digests, pulling the tagged
+`docker:<version>-dind` image only when absent; a pulled image is owned by the
+run and removed on rollback. After swap, the new context is created and the
+container started, with journaled rollback on every failure.
+
+## Host networking model and TLS
+
+Every env dind container runs with `NetworkMode: host`. The explicit dockerd
+CMD binds the daemon on `127.0.0.1:<port>` only — never `0.0.0.0` — which is
+what makes concurrent environments possible (the official entrypoint's fixed
+`0.0.0.0:2376` bind is avoided). One dind daemon per loopback port; the
+registry's persistent port claims plus activate's rival-stopping enforce
+uniqueness.
+
+TLS is mandatory: the daemon runs with `--tlsverify` and the
+entrypoint-generated server certs; the client connects with the env's
+`certs/client/{ca,cert,key}.pem`. The TLS handshake is the mechanism that
+binds a client to the correct daemon — a rival daemon answering on the same
+port fails the x509 check (every dind CA is subject-named `docker:dind CA`
+but keyed differently). The docker context `dcontext-<name>` embeds the same
+cert paths, so `docker` commands through that context use identical
+verification.
+
+## Docker plugin integration
+
+- `main.go` wires into the Docker CLI via the official plugin framework
+  (`github.com/docker/cli/cli-plugins/plugin`), schema version `0.1.0`,
+  vendor `dcontext`. The `--archive-helper` hidden mode dispatches the
+  in-binary archive pack/extract implementation used inside the alpine
+  helper container.
+- The binary is built as `docker-dcontext` (`make build`,
+  `CGO_ENABLED=0 go build -trimpath ./cmd/dcontext`) and installed to
+  `~/.docker/cli-plugins/docker-dcontext` (`make install`), which enables the
+  `docker dcontext` subcommand.
+- The docker context store is written **only** through re-exec of the
+  invoking CLI (`DOCKER_CLI_PLUGIN_ORIGINAL_CLI_COMMAND`, fallback `docker`),
+  with args passed as a slice — never through a shell.
+- Mutating operations are guarded against ambient `DOCKER_HOST`,
+  `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH` overrides
+  (`contextops.CheckEnvVars`), which would make context mutation a no-op.
+- Command set (`cmd/dcontext/root.go`): `list`, `create`, `activate`,
+  `deactivate`, `remove`, `export`, `import`.
+
+## Key abstractions
+
+| Abstraction | Location | Role |
+|---|---|---|
+| `registry.Env` / `registry.Scan` / `registry.WriteEnv` | `internal/registry/env.go`, `scan.go`, `write.go` | versioned per-environment state; partial-error scan semantics; atomic writes |
+| `registry.MutationLocks` / `AcquireMutationLocks` / `AcquireCreateMutationLocks` / `ReservePort` | `internal/registry/lock.go` | nonblocking flock-based mutation locking (global reservation + sorted per-env locks); persistent port claims |
+| `dockerops.Host` | `internal/dockerops/dockerops.go` | pinned host-socket accessor implementing every consumer-side interface (list, lifecycle, create) |
+| `create.RunOptions` / `HostOps` / `CtxOps` / `Waiter` / `Verifier` | `internal/create/create.go` | consumer-side seams for the create pipeline |
+| `create.ResolveTag` / `create.ValidateName` / `create.WaitReady` | `internal/create/tag.go`, `name.go`, `wait.go` | tag-chain resolution, name validation, TLS readiness polling |
+| `lifecycle.RunOptions` (+ `HostOps`, `CtxOps`, `StateOps`, `ArchiveOps`, `ImportHost`, `SnapshotHost`) | `internal/lifecycle/lifecycle.go` | injectable dependency seams for lifecycle orchestration |
+| `archive.Pack` / `archive.Inspect` / `archive.Extract` | `internal/archive/archive.go` | streaming PAX/zstd engine: validation pass, space accounting, rootfs-anchored extraction via `os.OpenRoot` |
+| `archive.SourceIdentity` / `archive.SpaceChecker` | `internal/archive/archive.go` | export source immutability anchor; statfs space checks |
+| `contextops` re-exec + `CurrentContext` | `internal/contextops/*` | the only channel to the docker context store and config file |
+| `list.Compose` / `list.Row` / renderers | `internal/list/*` | read-only reconcile of registry vs. live container/context state; table/JSON/quiet render |
+
+## Directory structure rationale
+
+```
+cmd/dcontext/          CLI layer — the ONLY package allowed to touch the plugin SDK
+internal/archive/      portable archive policy: PAX tar + zstd streaming, validation-first
+internal/contextops/   docker context-store channel (CLI re-exec, config reads)
+internal/create/       create pipeline: validators, tag resolution, wait-ready
+internal/dockerops/    the only channel to the host Docker daemon (pinned socket)
+internal/lifecycle/    activate/deactivate/remove/export/import orchestration
+internal/list/         environment list view (pure library, no SDK dependency)
+internal/registry/     per-environment state registry + locking + port allocation
+scripts/uat/           automated end-to-end UAT scenarios
+```
+
+`internal/` packages stay framework-free (no cobra, no plugin SDK) so they can
+be unit-tested without a Docker daemon; the command layer wires production
+implementations (pinned host, re-exec context ops) into the consumer-side
+interfaces, and tests inject fakes. `dockerops` forbids ambient client
+constructors entirely — every host-daemon operation goes through the single
+pinned socket, which is what prevents a dcontext environment active in the
+current docker context from recursively swallowing plugin traffic.
+
+## Development workflow
+
+dcontext is developed under a GSD-driven workflow (`.opencode/gsd-core`):
+milestones decompose into phases, each phase into plans with verification
+loops. The shipped **v1.0 "Core dind Environments"** milestone comprised
+**4 phases / 15 plans** (see `.planning/ROADMAP.md`):
+
+1. **Phase 1 — Scaffold, Registry & List** (2 plans): CLI scaffold, env
+   registry, list with live reconcile.
+2. **Phase 2 — Create & Version Pairing** (3 plans): create pipeline,
+   version tag resolution, TLS bootstrap, wait-ready.
+3. **Phase 3 — Activate, Deactivate & Remove** (3 plans): context switching,
+   context guard, teardown safety.
+4. **Phase 4 — Export, Import & Locking** (7 plans): PAX/zstd archive
+   engine, immutable import spool, mutation locking, port reservation,
+   force-import rollback journaling.
+
+Design decisions are recorded as `D-<n>` references throughout the source
+comments (e.g., D-28 write-ahead order, D-35 tag resolution, D-37 context
+guard), with the full record in `.planning/`.
