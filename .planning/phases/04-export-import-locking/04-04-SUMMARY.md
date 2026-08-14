@@ -15,7 +15,7 @@ affects: [phase verification, milestone ship gate]
 actuals:
   tokens: 26000
   tasks: 3
-  commits: 2
+  commits: 3
 tech-stack:
   added: []
   patterns:
@@ -151,6 +151,8 @@ status: complete
 1. **Tasks 1–3: Add complete Phase 4 UAT gate** — `1669291` (feat)
 
 The implementation was committed atomically because shared harness, runner contract, production helper path, and five scenarios form one executable gate.
+
+**Plan metadata:** `6846774`, `a6bda8c` (docs/state/roadmap closeout).
 
 ## Verification Results
 
