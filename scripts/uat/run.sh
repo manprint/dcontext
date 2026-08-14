@@ -128,7 +128,7 @@ for scenario, count in counts.items():
         errors.append(f"{scenario}: duplicate result records ({count})")
 
 if errors:
-   print("STRICT FAIL: required exact-pass scenario matrix failed")
+    print("STRICT FAIL: required t-01..t-26 exact-pass matrix failed (Phase 7 IDs included)")
     print("\n".join(f" - {error}" for error in errors))
     raise SystemExit(1)
 print("PASS strict-status: every required scenario has exactly one pass record")
