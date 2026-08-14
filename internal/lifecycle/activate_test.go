@@ -348,10 +348,60 @@ func TestActivateStopsConflictingPortEnv(t *testing.T) {
 	}
 }
 
-// TestActivateLeavesDifferentPortEnvRunning: an env running on a DIFFERENT
-// port is never touched by activate (concurrent environments remain possible
-// — the auto-deactivate is strictly port-conflict-driven).
-func TestActivateLeavesDifferentPortEnvRunning(t *testing.T) {
+// TestActivateStopsDifferentPortCurrentEnv: activating an env while a
+// different-port env is the CURRENT context is a true switch — the current
+// env is auto-deactivated even though port uniqueness gives them different
+// ports (the port-collision fix made same-port collision impossible, so the
+// switch case must be context-driven).
+func TestActivateStopsDifferentPortCurrentEnv(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	demo := registry.Env{Name: "demo", Status: "stopped", Port: 23999}
+	other := registry.Env{Name: "other", Status: "running", Port: 24000}
+	writeEnvFile(t, root, "demo", demo)
+	writeEnvFile(t, root, "other", other)
+
+	opts, host, ctxOps, state, waiter, stderr := activateOptions(demo)
+	host.perName = map[string]dockerops.ContainerState{
+		"dcontext-demo":  {Exists: true, Running: false},
+		"dcontext-other": {Exists: true, Running: true},
+	}
+	ctxOps.current = "dcontext-other"
+
+	if err := Activate(context.Background(), root, "demo", opts); err != nil {
+		t.Fatalf("Activate failed: %v", err)
+	}
+	if got := strings.Join(host.stopCalls, ","); got != "dcontext-other" {
+		t.Fatalf("stop calls = %q, want dcontext-other (current env)", got)
+	}
+	if got := strings.Join(host.startCalls, ","); got != "dcontext-demo" {
+		t.Fatalf("start calls = %q, want dcontext-demo", got)
+	}
+	if got := strings.Join(ctxOps.useCalls, ","); got != "dcontext-demo" {
+		t.Fatalf("use calls = %q, want dcontext-demo", got)
+	}
+	if waiter.calls != 1 {
+		t.Fatalf("WaitReady calls = %d, want 1", waiter.calls)
+	}
+	var otherWrite *registry.Env
+	for i := range state.writes {
+		if state.writes[i].Name == "other" {
+			otherWrite = &state.writes[i]
+		}
+	}
+	if otherWrite == nil || otherWrite.Status != "stopped" {
+		t.Fatalf("current env not persisted stopped: %+v", state.writes)
+	}
+	if !strings.Contains(stderr.String(), "context switch") {
+		t.Fatalf("missing context-switch stop message: %q", stderr.String())
+	}
+}
+
+// TestActivateLeavesIdleDifferentPortEnvRunning: an env running on a
+// DIFFERENT port that is NOT the current context is never touched by
+// activate (concurrent environments remain possible — only same-port rivals
+// and the current-context env are auto-deactivated).
+func TestActivateLeavesIdleDifferentPortEnvRunning(t *testing.T) {
 	clearLifecycleEnv(t)
 	root := t.TempDir()
 	demo := registry.Env{Name: "demo", Status: "stopped", Port: 23999}
@@ -369,7 +419,7 @@ func TestActivateLeavesDifferentPortEnvRunning(t *testing.T) {
 		t.Fatalf("Activate failed: %v", err)
 	}
 	if len(host.stopCalls) != 0 {
-		t.Fatalf("different-port env was stopped: %v", host.stopCalls)
+		t.Fatalf("idle different-port env was stopped: %v", host.stopCalls)
 	}
 	if got := strings.Join(host.startCalls, ","); got != "dcontext-demo" {
 		t.Fatalf("start calls = %q, want dcontext-demo", got)
@@ -382,7 +432,7 @@ func TestActivateLeavesDifferentPortEnvRunning(t *testing.T) {
 	}
 	for _, w := range state.writes {
 		if w.Name == "other" {
-			t.Fatalf("different-port env state was written: %+v", w)
+			t.Fatalf("idle different-port env state was written: %+v", w)
 		}
 	}
 }
