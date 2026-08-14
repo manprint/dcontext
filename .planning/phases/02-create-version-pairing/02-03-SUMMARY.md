@@ -18,7 +18,7 @@ affects: [phase-2-verification, LIFE-01, VER-01, STATE-03]
 actuals:
   tokens: 6295
   tasks: 2
-  commits: 5
+  commits: 7
 
 # Tech tracking
 tech-stack:
@@ -116,7 +116,7 @@ Each task was committed atomically:
 1. **Task 1: Pull resolved dind image before bootstrap mutation** - `1b02ece` (fix)
 2. **Task 2: Add deterministic cold-host image-absence regression and closeout coverage** - `1ef5915` (test), `19ab8fd` (test assertion), `e8c274e` (test ownership assertion), `158c75f` (verification metadata)
 
-**Plan metadata:** pending (docs commit follows this SUMMARY)
+**Plan metadata:** `b222abc` (docs: complete pull ordering gap closure); state/roadmap finalization: `0c3c7ac`
 
 ## Files Created/Modified
 
