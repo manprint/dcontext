@@ -1,16 +1,16 @@
 ---
 phase: 04-export-import-locking
-plan: 04
-refreshed_by: 04-06
+plan: 07
+refreshed_by: 04-07
 status: passed
-verified: 2026-08-14T09:10:29Z
+verified: 2026-08-14T09:26:16Z
 human_judgment: false
 coverage:
   - id: UAT-T22
-    description: "Golden export/import round trip preserves archive identity, image digest, root-owned bytes, xattrs, ACLs, modes, timestamps, links, and WORK-only archive output."
+    description: "Golden export/import round trip preserves archive identity, image digest, root-owned bytes, xattrs, ACLs, modes, timestamps, links, semantic mount pairs, and WORK-only archive output."
     verification:
       - kind: e2e
-        ref: "scripts/uat/t-22-export-import-roundtrip.sh"
+        ref: "scripts/uat/t-22-export-import-roundtrip.sh (3 isolated runs)"
         status: pass
     human_judgment: false
   - id: UAT-T23
@@ -41,10 +41,10 @@ coverage:
     description: "Forced assertion failure preserves status 1, removes only registered container/context/root data, preserves unrelated dcontext resources until parent teardown, and records ordered cleanup."
     verification:
       - kind: integration
-        ref: "scripts/uat/test-owned-fixture-cleanup.sh"
+        ref: "scripts/uat/test-t22-owned-fixture-cleanup.sh"
         status: pass
       - kind: other
-        ref: "scripts/uat/lib.sh#cleanup_owned_fixture"
+        ref: "scripts/uat/lib.sh#cleanup_owned_fixture; scripts/uat/test-t22-owned-fixture-cleanup.sh"
         status: pass
     human_judgment: false
   - id: UAT-T26
@@ -58,13 +58,10 @@ coverage:
     description: "Independent concurrent creates acquire shared global reservation, retain distinct per-environment locks, reserve distinct ports, reach TLS-ready running state, and preserve exact busy semantics for same-name contention."
     verification:
       - kind: integration
-        ref: "internal/registry/lock_test.go#TestCreateMutationLocksIndependentNames; TestReservePortAcrossProcesses"
+        ref: "make test-all (t-12 scenario record)"
         status: pass
       - kind: unit
-        ref: "cmd/dcontext/mutation_lock_test.go#TestCreateMutationAdapterIndependentNamesAndBusyText"
-        status: pass
-      - kind: e2e
-        ref: "scripts/uat/t-12-create-concurrent.sh; scripts/uat/test-t12-repeated.sh (3 rounds)"
+        ref: "make test-all (unit suite)"
         status: pass
     human_judgment: false
   - id: UAT-STRICT
@@ -106,7 +103,7 @@ coverage:
 
 # Phase 4 UAT: Export, Import & Locking
 
-**Fresh automated evidence adds deterministic independent-create locking and three-round t-12 proof to existing semantic t-25 rollback, ownership-scoped cleanup, exact t-01..t-26 accounting, and clean host/WORK evidence.**
+**Fresh automated evidence closes INT-03 with semantic t-22 mount comparison, owned failure cleanup, repeated round trips, exact t-01..t-26 accounting, and clean host/WORK evidence.**
 
 ## Environment
 
@@ -119,13 +116,12 @@ coverage:
 
 | Gap | Automated evidence | Result |
 |---|---|---|
-| G-04-01 | `python3 scripts/uat/test_t25_mount_comparator.py` | PASS; reordered equivalent pairs compare equal; changed source/destination, missing, extra, duplicate, and malformed records reject |
-| G-04-01 | `bash scripts/uat/test-owned-fixture-cleanup.sh` | PASS; child exit status exactly `1`, owned resources absent, unrelated resources observed before parent teardown, markers `container → context → root-data → generic-work` |
-| G-04-01 | `bash scripts/uat/t-25-import-force-rollback.sh` repeated runs 1–3 | PASS on all three isolated invocations; image, privileged, network mode, mount pairs, rollback state, context, and residue assertions active |
-| G-04-02 | `make test-all` | PASS; unit suite, strict regression, t-01..t-26, host-clean, exact-status validation, and vet |
+| INT-03 / SEC-04 | `python3 scripts/uat/test_t25_mount_comparator.py` | PASS; reordered equivalent pairs compare equal; changed source/destination, missing, extra, duplicate, and malformed records reject |
+| INT-03 / SEC-04 | `bash scripts/uat/test-t22-owned-fixture-cleanup.sh` | PASS; child exit status exactly `1`, owned resources absent, unrelated resources observed before parent teardown, markers `container → context → root-data → generic-work` |
+| INT-03 / LIFE-06 / LIFE-07 | `bash scripts/uat/t-22-export-import-roundtrip.sh` repeated runs 1–3 | PASS on all three isolated invocations; exact image, privileged, network mode, semantic mount-pair, digest, metadata, link, and residue assertions active |
+| INT-03 / LIFE-06 / LIFE-07 / SEC-04 | `make test-all` | PASS; unit suite, strict regression, t-01..t-26, host-clean, exact-status validation, and vet |
 
-| INT-02 / LIFE-01 / STATE-02 | `go test ./internal/registry ./cmd/dcontext -run 'Test(CreateMutationLocks|MutationAdapter|ReservePort|.*Lock)' -count=1` | PASS; shared create lock handoff, exact same-name busy, command adapter routing, and cross-process port reservation |
-| INT-02 / LIFE-01 | `bash scripts/uat/test-t12-repeated.sh` | PASS; rounds 1, 2, and 3 each returned zero with two TLS-reachable running environments on distinct reserved ports |
+| INT-02 / LIFE-01 / STATE-02 | `make test-all` | PASS; fresh t-12 scenario record passed with distinct reserved ports and no lock/readiness diagnostics |
 
 ## Scenario Evidence
 
@@ -152,7 +148,7 @@ coverage:
 | t-19 | `scripts/uat/t-19-broken-state.sh` | pass | `RESULTS.json` exact record |
 | t-20 | `scripts/uat/t-20-remove-force-current-context.sh` | pass | `RESULTS.json` exact record |
 | t-21 | `scripts/uat/t-21-remove-confirmation.sh` | pass | `RESULTS.json` exact record |
-| t-22 | `scripts/uat/t-22-export-import-roundtrip.sh` | pass | archive identity/metadata/link assertions |
+| t-22 | `scripts/uat/t-22-export-import-roundtrip.sh` | pass | 3 isolated runs; archive identity/metadata/link and semantic mount assertions |
 | t-23 | `scripts/uat/t-23-archive-validation-no-mutation.sh` | pass | hostile archive matrix and no-mutation assertions |
 | t-24 | `scripts/uat/t-24-export-preconditions.sh` | pass | guard/precondition/no-output matrix |
 | t-25 | `scripts/uat/t-25-import-force-rollback.sh` | pass | three isolated semantic rollback runs |
@@ -165,23 +161,21 @@ Final `RESULTS.json` contains 27 records: one `unit-suite` pass plus exactly one
 | Gate | Command | Result |
 |---|---|---|
 | Comparator unit suite | `python3 scripts/uat/test_t25_mount_comparator.py` | PASS; 3 tests |
-| Owned cleanup regression | `bash scripts/uat/test-owned-fixture-cleanup.sh` | PASS |
-| Repeated rollback | `for run in 1 2 3; do bash scripts/uat/t-25-import-force-rollback.sh; done` | PASS; 3/3 |
+| Owned t-22 cleanup regression | `bash scripts/uat/test-t22-owned-fixture-cleanup.sh` | PASS; forced child status 1, owned-only cleanup |
+| Repeated t-22 round trip | `for run in 1 2 3; do bash scripts/uat/t-22-export-import-roundtrip.sh; done` | PASS; 3/3 |
 | Strict regression | `bash scripts/uat/run-strict-regression.sh` | PASS |
 | Full gate | `make test-all` | PASS |
 | Exact result validation | `bash scripts/uat/run.sh --validate-results scripts/uat/results/RESULTS.json` | PASS; t-01..t-26 exactly once, all pass |
 | Build | `make build` via `run.sh` | PASS |
 | Go unit suite | `go test ./...` via `make test-all` | PASS |
 | Vet | `go vet ./...` via `make test-all` | PASS |
-| Create lock/process tests | `go test ./internal/registry ./cmd/dcontext -run 'Test(CreateMutationLocks|MutationAdapter|ReservePort|.*Lock)' -count=1` | PASS |
-| Repeated concurrent create | `bash scripts/uat/test-t12-repeated.sh` | PASS; round 1, round 2, round 3 |
-| WORK-clean | `run.sh#postclean` and scenario `assert_no_work_residue` | PASS |
+| Concurrent create regression | `make test-all` | PASS; fresh t-12 scenario passed |
+| WORK-clean | `run.sh#postclean` and scenario `assert_no_work_residue` | PASS; no WORK residue |
 | Host-clean | `run.sh#postclean`; default Docker inspection; `/tmp/dctx-uat.*` inspection | PASS; no containers, contexts, or tmp dirs |
 | Harness preservation | `git diff --exit-code -- scripts/uat/run.sh` | PASS; run.sh unchanged |
 
 ## Final Marker
 
-`PHASE-04-UAT-PASS`
+`PHASE-04-07-UAT-PASS`
 
 Plan 04-06 marker: `PHASE-04-06-T12-REPEATED-PASS`.
-Final Phase 4 re-verification remains downstream; `04-VERIFICATION.md` was not edited.
