@@ -3,7 +3,7 @@ phase: 04-export-import-locking
 plan: 04
 refreshed_by: 04-06
 status: passed
-verified: 2026-08-14T09:30:00Z
+verified: 2026-08-14T09:10:29Z
 human_judgment: false
 coverage:
   - id: UAT-T22

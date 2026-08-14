@@ -19,7 +19,7 @@ affects: [phase-04-verification, LIFE-01, STATE-02]
 actuals:
   tokens: 6832
   tasks: 2
-  commits: 8
+  commits: 11
 
 tech-stack:
   added: []
@@ -110,7 +110,7 @@ coverage:
         status: pass
     human_judgment: false
 
-duration: 95 min
+duration: 103 min
 completed: 2026-08-14
 status: complete
 ---
@@ -121,9 +121,9 @@ status: complete
 
 ## Performance
 
-- **Duration:** approximately 95 min, including implementation, Docker timing investigation, repeated UAT, and full Go quality gates.
+- **Duration:** approximately 103 min, including implementation, Docker timing investigation, repeated UAT, and full Go quality gates.
 - **Started:** 2026-08-14T07:27:00Z
-- **Completed:** 2026-08-14T09:02:09Z
+- **Completed:** 2026-08-14T09:10:29Z
 - **Tasks:** 2 of 2
 - **Files modified:** 8 production/test/UAT/metadata files plus this summary
 
@@ -140,7 +140,7 @@ status: complete
 1. **Task 1: Give create shared global acquisition and durable port handoff** — `c193cc8` (feat)
 2. **Task 2: Make t-12 observable, failure-safe, and repeatable** — `20d523d` (test), `d176f40` (test), `ebc3f70` (fix), `628c97d` (fix)
 
-**Plan metadata:** pending final GSD metadata commit.
+**Plan metadata:** `ba01e96`, `b22973f`, `ebe9d60`, `7dfddf9`, `a849419`, `045650c`.
 
 ## Verification Results
 
@@ -151,11 +151,11 @@ status: complete
 - `go vet ./...` — PASS.
 - `bash scripts/uat/run-strict-regression.sh` — PASS.
 - `git diff --exit-code -- .planning/phases/04-export-import-locking/04-VERIFICATION.md` — PASS; file not edited.
-- Direct `bash scripts/uat/t-12-create-concurrent.sh` — PASS; latest output `ports=2376,2375 versions=29.7.2,29.7.2`.
+- Direct `bash scripts/uat/t-12-create-concurrent.sh` — PASS; latest output `ports=2375,2376 versions=29.7.2,29.7.2`.
 - Required `bash scripts/uat/test-t12-repeated.sh` — PASS:
-  - Round 1: ports `2376,2375`; versions `29.7.2,29.7.2`.
+  - Round 1: ports `2375,2376`; versions `29.7.2,29.7.2`.
   - Round 2: ports `2376,2375`; versions `29.7.2,29.7.2`.
-  - Round 3: ports `2375,2376`; versions `29.7.2,29.7.2`.
+  - Round 3: ports `2376,2375`; versions `29.7.2,29.7.2`.
 - Additional stress: five complete three-round invocations passed, 15/15 rounds, with observed port pairs `2375,2376` or `2376,2375`; no registry-busy, port-bind, readiness, or TLS diagnostics.
 - `t-26-lock-busy.sh` — PASS; absent-root and exact same-name busy behavior remain green.
 
@@ -207,7 +207,7 @@ Ready for downstream Phase 4 re-verification and Plan 04-07. Do not treat this s
 ## Self-Check: PASSED
 
 - All seven planned production/test/UAT artifacts and this summary exist.
-- Task commits `c193cc8`, `20d523d`, `d176f40`, `ebc3f70`, and `628c97d` exist.
+- Task commits `c193cc8`, `20d523d`, `d176f40`, `ebc3f70`, and `628c97d` exist; metadata commits exist through `045650c`.
 - Coverage entries are automated and set `human_judgment: false`.
 - Required full Go build/test/vet, lock/process tests, strict regression, direct t-12, and repeated t-12 proof passed.
 - `04-VERIFICATION.md` was not edited.
