@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: milestone
-current_phase: 6
-current_phase_name: Stdout Export
+current_phase: 07
+current_phase_name: dockerized-rclone-uat
 status: executing
-stopped_at: Phase 7 context gathered
-last_updated: "2026-08-14T15:04:40.488Z"
+stopped_at: "Halted 07-03: disposable clean host precondition unmet"
+last_updated: "2026-08-14T18:59:53.056Z"
 progress:
   total_phases: 3
-  completed_phases: 2
-  total_plans: 3
-  completed_plans: 3
+  completed_phases: 3
+  total_plans: 6
+  completed_plans: 6
 ---
 
 # State: dcontext
@@ -20,13 +20,13 @@ progress:
 
 **Core Value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
 
-**Current Focus:** Phase 06 — Stdout Export
+**Current Focus:** Phase 07 — dockerized-rclone-uat
 
 ## Current Position
 
-**Phase:** 6 — Stdout Export
-**Plan:** 02
-**Status:** Complete
+**Phase:** 07 (dockerized-rclone-uat) — EXECUTING
+**Plan:** 1 of 3
+**Status:** Executing Phase 07
 **Progress:** ░░░░░░░░░░ [██████████] 100%
 
 ## Milestone Progress
@@ -66,12 +66,13 @@ progress:
 ### Blockers
 
 - `make test-all` blocked by pre-existing listener on 127.0.0.1:2375 (`internal/create/TestAllocatePortAscending`).
+- 07-03 halted: CLEAN_HOST, REPO_DIR, and REMOTE_EVIDENCE_DIR not configured; disposable clean host unavailable. No SSH, tests, cleanup, Docker mutation, or original-host inspection performed.
 
 ## Session Continuity
 
-**Last session:** 2026-08-14T15:04:40.482Z
-**Stopped at:** Phase 7 context gathered
-**Resume file:** .planning/phases/07-dockerized-rclone-uat/07-CONTEXT.md
+**Last session:** 2026-08-14T18:59:53.049Z
+**Stopped at:** Halted 07-03: disposable clean host precondition unmet
+**Resume file:** .planning/phases/07-dockerized-rclone-uat/07-03-PLAN.md
 
 **Last action:** Created roadmap for v1.1 milestone
 **Next step:** Clear port 2375, rerun `make test-all`, then verify Phase 6.
