@@ -22,6 +22,7 @@ import (
 // dockerops.Host and the context-store adapter; tests provide narrow fakes.
 type RunOptions struct {
 	Stderr    io.Writer
+	Stdout    io.Writer
 	Host      HostOps
 	Ctx       CtxOps
 	State     StateOps
@@ -165,6 +166,9 @@ func (stateAdapter) Write(path string, env registry.Env) error {
 func (o RunOptions) withDefaults() RunOptions {
 	if o.Stderr == nil {
 		o.Stderr = io.Discard
+	}
+	if o.Stdout == nil {
+		o.Stdout = os.Stdout
 	}
 	if o.Ctx == nil {
 		o.Ctx = contextAdapter{}

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"dcontext/internal/archive"
 	"dcontext/internal/create"
@@ -13,6 +15,39 @@ import (
 )
 
 const archiveTimestamp = "20060102T150405Z"
+
+var notifySIGPIPE = signal.Notify
+
+func packWithSIGPIPE(pack func() error, notify func(chan<- os.Signal, ...os.Signal), channelFactory func() chan os.Signal) error {
+	ch := channelFactory()
+	defer close(ch)
+	for {
+		select {
+		case <-ch:
+		default:
+			goto drainedBeforePack
+		}
+	}
+
+drainedBeforePack:
+	notify(ch, syscall.SIGPIPE)
+	defer signal.Stop(ch)
+	packErr := pack()
+	sawSIGPIPE := false
+	for {
+		select {
+		case sig := <-ch:
+			if sig == syscall.SIGPIPE {
+				sawSIGPIPE = true
+			}
+		default:
+			if errors.Is(packErr, syscall.EPIPE) || (packErr == nil && sawSIGPIPE) {
+				return nil
+			}
+			return packErr
+		}
+	}
+}
 
 // Export validates all local state and live preconditions before creating any
 // output. The caller owns the per-environment lock for the duration.
@@ -102,6 +137,61 @@ func Export(ctx context.Context, root, name, outputDir string, opts RunOptions) 
 		return fmt.Errorf("sync export directory: %w", err)
 	}
 	fmt.Fprintf(opts.Stderr, "environment '%s' exported to %s\n", name, final)
+	return nil
+}
+
+// ExportToStdout validates local state and live preconditions before streaming
+// the archive to opts.Stdout. The caller owns the per-environment lock.
+func ExportToStdout(ctx context.Context, root, name string, opts RunOptions) error {
+	opts = opts.withDefaults()
+	if err := Guard(ctx, true); err != nil {
+		return err
+	}
+	if err := create.ValidateName(name); err != nil {
+		return err
+	}
+	envDir := filepath.Join(root, name)
+	envPath := filepath.Join(envDir, "env.json")
+	env, err := opts.State.Read(envPath)
+	if err != nil {
+		return fmt.Errorf("read environment '%s': %w", name, err)
+	}
+	if err := validateExportEnv(env, name); err != nil {
+		return err
+	}
+	identity, err := opts.Archive.CaptureSourceIdentity(envDir)
+	if err != nil {
+		return fmt.Errorf("capture environment '%s': %w", name, err)
+	}
+	state, err := opts.Host.ContainerState(ctx, "dcontext-"+name)
+	if err != nil {
+		return fmt.Errorf("check container '%s': %w", name, err)
+	}
+	if state.Running {
+		return fmt.Errorf("environment '%s' is active — deactivate it first", name)
+	}
+	current, err := opts.Ctx.Current()
+	if err != nil {
+		return fmt.Errorf("read current context: %w", err)
+	}
+	if current == "dcontext-"+name {
+		return fmt.Errorf("cannot export environment '%s' while its context is current", name)
+	}
+	if err := revalidateExportSource(opts, envPath, envDir, name, identity); err != nil {
+		return err
+	}
+	if err := revalidateExportSource(opts, envPath, envDir, name, identity); err != nil {
+		return err
+	}
+	if opts.Packer == nil {
+		return errors.New("export archive packer is unavailable")
+	}
+	if err := packWithSIGPIPE(func() error {
+		return opts.Packer.PackEnvironment(ctx, envDir, name, identity, opts.Stdout)
+	}, notifySIGPIPE, func() chan os.Signal { return make(chan os.Signal, 1) }); err != nil {
+		return fmt.Errorf("pack environment '%s' to stdout: %w", name, err)
+	}
+	fmt.Fprintf(opts.Stderr, "environment '%s' exported to stdout\n", name)
 	return nil
 }
 

@@ -8,7 +8,8 @@ import (
 )
 
 func newExportCommand() *cobra.Command {
-	return &cobra.Command{
+	var stdout bool
+	cmd := &cobra.Command{
 		Use:   "export <name>",
 		Short: "Export a stopped dind environment",
 		Args:  cobra.ExactArgs(1),
@@ -33,12 +34,18 @@ func newExportCommand() *cobra.Command {
 				return err
 			}
 			defer host.Close()
-			return lifecycle.Export(cmd.Context(), root, args[0], ".", lifecycle.RunOptions{
+			opts := lifecycle.RunOptions{
 				Stderr: cmd.ErrOrStderr(),
 				Host:   host,
 				Ctx:    cliLifecycleCtxOps{},
 				Packer: host,
-			})
+			}
+			if stdout {
+				return lifecycle.ExportToStdout(cmd.Context(), root, args[0], opts)
+			}
+			return lifecycle.Export(cmd.Context(), root, args[0], ".", opts)
 		},
 	}
+	cmd.Flags().BoolVar(&stdout, "stdout", false, "write archive to stdout for piping")
+	return cmd
 }
