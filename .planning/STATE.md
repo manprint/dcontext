@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: milestone
-current_phase: 5
-current_phase_name: Import Streaming
-status: Not started
-stopped_at: Phase 5 context gathered
-last_updated: "2026-08-14T13:21:45.739Z"
+current_phase: 6
+current_phase_name: Stdout Export
+status: planning
+stopped_at: Phase 06 context gathered
+last_updated: "2026-08-14T14:21:11.927Z"
 progress:
-  total_phases: 1
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
+  total_phases: 2
+  completed_phases: 1
+  total_plans: 1
+  completed_plans: 1
 ---
 
 # State: dcontext
@@ -20,14 +20,14 @@ progress:
 
 **Core Value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
 
-**Current Focus:** Milestone v1.1 — Import/Export Streaming
+**Current Focus:** Phase 05 — Import Streaming
 
 ## Current Position
 
-**Phase:** 5 — Import Streaming
-**Plan:** —
-**Status:** Not started
-**Progress:** ░░░░░░░░░░ 0%
+**Phase:** 6 — Stdout Export
+**Plan:** Not started
+**Status:** Ready to plan
+**Progress:** ░░░░░░░░░░ [██████████] 100%
 
 ## Milestone Progress
 
@@ -62,9 +62,9 @@ progress:
 
 ## Session Continuity
 
-**Last session:** 2026-08-14T13:21:45.735Z
-**Stopped at:** Phase 5 context gathered
-**Resume file:** .planning/phases/05-import-streaming/05-CONTEXT.md
+**Last session:** 2026-08-14T14:21:11.920Z
+**Stopped at:** Phase 06 context gathered
+**Resume file:** /mnt/fabio/dati/Git/SperimentazioniAI/dcontext/.planning/phases/06-stdout-export/06-CONTEXT.md
 
 **Last action:** Created roadmap for v1.1 milestone
 **Next step:** `/gsd-plan-phase 5` — Import Streaming
