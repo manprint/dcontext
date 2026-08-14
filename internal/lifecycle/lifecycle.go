@@ -7,7 +7,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
+	"github.com/moby/moby/client"
+
+	"dcontext/internal/archive"
 	"dcontext/internal/contextops"
 	"dcontext/internal/create"
 	"dcontext/internal/dockerops"
@@ -17,12 +21,17 @@ import (
 // RunOptions carries injectable lifecycle dependencies. Production callers wire
 // dockerops.Host and the context-store adapter; tests provide narrow fakes.
 type RunOptions struct {
-	Stderr  io.Writer
-	Host    HostOps
-	Ctx     CtxOps
-	State   StateOps
-	Waiter  Waiter
-	Confirm ConfirmFunc
+	Stderr    io.Writer
+	Host      HostOps
+	Ctx       CtxOps
+	State     StateOps
+	Waiter    Waiter
+	Confirm   ConfirmFunc
+	Archive   ArchiveOps
+	Packer    ArchivePacker
+	Extractor ArchiveExtractor
+	Space     archive.SpaceChecker
+	Now       func() time.Time
 }
 
 // RemoveConfirmationError is returned when normal removal is not explicitly
@@ -40,6 +49,61 @@ type HostOps interface {
 	StopContainer(ctx context.Context, name string, timeoutSec int) error
 	RemoveContainer(ctx context.Context, name string) error
 	RemoveDataDir(ctx context.Context, path string) error
+}
+
+// ArchiveOps is the non-Docker part of the archive engine. Keeping it behind
+// this seam lets lifecycle tests exercise ordering without a root helper.
+type ArchiveOps interface {
+	CaptureSourceIdentity(sourceDir string) (archive.SourceIdentity, error)
+	Inspect(io.Reader) (archive.Inspection, error)
+}
+
+type archiveAdapter struct{}
+
+func (archiveAdapter) CaptureSourceIdentity(sourceDir string) (archive.SourceIdentity, error) {
+	return archive.CaptureSourceIdentity(sourceDir)
+}
+
+func (archiveAdapter) Inspect(in io.Reader) (archive.Inspection, error) {
+	return archive.Inspect(in)
+}
+
+// ArchivePacker and ArchiveExtractor are implemented by the pinned host. The
+// helper is deliberately not hidden behind a pathname: import always passes a
+// descriptor-backed immutable spool.
+type ArchivePacker interface {
+	PackEnvironment(context.Context, string, string, archive.SourceIdentity, io.Writer) error
+}
+
+type ArchiveExtractor interface {
+	ExtractEnvironment(context.Context, *os.File, string) error
+}
+
+type ImageHost interface {
+	InspectImage(context.Context, string) (dockerops.ImageState, error)
+	PullImageState(context.Context, string, io.Writer) (dockerops.ImageState, error)
+	ImageAvailable(context.Context, string) (bool, error)
+	RemoveImage(context.Context, string) error
+}
+
+type ImportHost interface {
+	HostOps
+	ArchiveExtractor
+	ImageHost
+	RunContainer(context.Context, client.ContainerCreateOptions) (string, error)
+	ContainerExists(context.Context, string) (bool, error)
+}
+
+type SnapshotHost interface {
+	ContainerSnapshot(context.Context, string) (dockerops.ContainerSnapshot, error)
+}
+
+// ImportContext is the CLI-backed context surface needed by import. CtxOps is
+// kept narrow for existing activate/deactivate/remove fakes and callers.
+type ImportContext interface {
+	CtxOps
+	Exists(context.Context, string) (bool, error)
+	Create(context.Context, string, int, string) error
 }
 
 // CtxOps is the Docker context-store surface used by lifecycle operations.
@@ -113,6 +177,25 @@ func (o RunOptions) withDefaults() RunOptions {
 	}
 	if o.Confirm == nil {
 		o.Confirm = func(string) error { return fmt.Errorf("%s", RemoveConfirmationError) }
+	}
+	if o.Archive == nil {
+		o.Archive = archiveAdapter{}
+	}
+	if o.Packer == nil {
+		if packer, ok := o.Host.(ArchivePacker); ok {
+			o.Packer = packer
+		}
+	}
+	if o.Extractor == nil {
+		if extractor, ok := o.Host.(ArchiveExtractor); ok {
+			o.Extractor = extractor
+		}
+	}
+	if o.Space == nil {
+		o.Space = archive.NewStatfsSpaceChecker()
+	}
+	if o.Now == nil {
+		o.Now = time.Now
 	}
 	return o
 }
