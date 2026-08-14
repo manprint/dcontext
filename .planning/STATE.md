@@ -4,16 +4,16 @@ milestone: v1.0
 milestone_name: Core dind Environments
 current_phase: 4
 current_phase_name: Export, Import & Locking
-status: executing
-stopped_at: Completed 04-03-PLAN.md
-last_updated: "2026-08-14T00:47:33.934Z"
+status: verifying
+stopped_at: Completed 04-04-PLAN.md
+last_updated: "2026-08-14T01:42:49.484Z"
 last_activity: 2026-08-13
 last_activity_desc: Phase 1 plans creati (01-01 tracer contract+registry, 01-02 list reconcile live)
 progress:
   total_phases: 4
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 11
-  completed_plans: 10
+  completed_plans: 11
 ---
 
 # Project State
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-08-13)
 
 Phase: 4 — Export, Import & Locking
 Plan: 4 of 4
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-08-13 — Phase 03 complete, transitioned to Phase 4
 
-Progress: [█████████░] 91%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -64,6 +64,7 @@ Progress: [█████████░] 91%
 | Phase 04 P01 | 27 min | 3 tasks | 8 files |
 | Phase 04 P02 | session | 2 tasks | 9 files |
 | Phase 04 P03 | 95 min | 3 tasks | 11 files |
+| Phase 04 P04 | 2h 10m | 3 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -93,6 +94,8 @@ Recent decisions affecting current work:
 - [Phase ?]: Phase 04-03: export validates stopped/non-current state and source identity before durable temp/fsync/rename commit.
 - [Phase ?]: Phase 04-03: import uses immutable descriptor spool, image digest preflight, and ownership-aware normal/force rollback.
 - [Phase ?]: Phase 04-03: force import switches away from current target context before old teardown and restores it on rollback.
+- [Phase ?]: Plan 04-04: required UAT scenarios use exact t-01..t-26 pass matrix; skip, missing, duplicate, and failed statuses are fatal.
+- [Phase ?]: Plan 04-04: WORK-scoped archive/stage/helper cleanup and docker --context default host assertions are mandatory.
 
 ### Pending Todos
 
@@ -114,6 +117,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-14T00:47:33.926Z
-Stopped at: Completed 04-03-PLAN.md
+Last session: 2026-08-14T01:42:49.476Z
+Stopped at: Completed 04-04-PLAN.md
 Resume file: None
