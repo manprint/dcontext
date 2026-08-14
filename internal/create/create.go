@@ -242,7 +242,15 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 		return fmt.Errorf("create failed: %v; cleanup: %s — environment '%s' %s", cause, cleanup, name, stateHint)
 	}
 
-	// 6. Bootstrap certs FIRST (D-22, Pattern 1): the official entrypoint
+	// 6. Pull the RESOLVED dind image before any container mutation (D-28,
+	// D-35 — never latest). ContainerCreate does not pull absent images, so
+	// this explicit pull must precede the bootstrap image use. Progress goes to
+	// stderr to preserve stdout purity.
+	if err := opts.Host.PullImage(ctx, imageRef, opts.Stderr); err != nil {
+		return rollback(fmt.Errorf("pull %s: %w", imageRef, err))
+	}
+
+	// 7. Bootstrap certs FIRST (D-22, Pattern 1): the official entrypoint
 	// generates the TLS material into <env>/certs (~1-2s). The CLI context
 	// create (step 7) READS the cert files, so they must exist before it
 	// (verified: dead endpoint ok, missing files fail) — the bootstrap is the
@@ -261,19 +269,13 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 	}
 	bootID = "" // removed — no longer owned by this run
 
-	// 7. Context create with TLS cert paths (D-23). The cert files now exist;
+	// 8. Context create with TLS cert paths (D-23). The cert files now exist;
 	// the endpoint may not be reachable yet (context create accepts dead
 	// endpoints, verified); reachability is proven later by wait-ready (D-24).
 	if err := opts.Ctx.Create(ctx, name, port, certDir); err != nil {
 		return rollback(fmt.Errorf("context create: %w", err))
 	}
 	ctxCreated = true
-
-	// 8. Pull the RESOLVED dind image (D-35 — never latest), progress to
-	// stderr (stdout purity).
-	if err := opts.Host.PullImage(ctx, imageRef, opts.Stderr); err != nil {
-		return rollback(fmt.Errorf("pull %s: %w", imageRef, err))
-	}
 
 	// 9. Real env container: privileged, host network, data+certs binds,
 	// explicit dockerd CMD on 127.0.0.1:<port> ONLY (SEC-02).
