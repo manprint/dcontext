@@ -97,7 +97,7 @@ Plans:
   4. Comandi concorrenti non corrompono lo stato: flock globale + per-ambiente non bloccante con errore "busy" chiaro
   5. Golden test di identità: create → pull immagine → export → destroy → import → immagini/container identici all'originale
 
-**Plans**: 4/4 plans executed
+**Plans**: 5/5 plans executed
 
 Plans:
 
@@ -105,6 +105,7 @@ Plans:
 - [x] 04-02-PLAN.md — Streaming PAX/zstd archive engine and export command
 - [x] 04-03-PLAN.md — Validated import, atomic force replacement, and rollback
 - [x] 04-04-PLAN.md — Automated UAT t-22 through t-26 and coverage evidence
+- [x] 04-05-PLAN.md — Gap closure: semantic t-25 mount comparison, owned EXIT cleanup, repeated full-gate evidence
 
 ## Progress
 
@@ -116,7 +117,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | 1. Scaffold, Registry & List | TBD | Complete | 2026-08-13 |
 | 2. Create & Version Pairing | 2/2 | Verification Complete | 2026-08-13 |
 | 3. Activate, Deactivate & Remove | 3/3 | Complete    | 2026-08-13 |
-| 4. Export, Import & Locking | 4/4 | Complete | 2026-08-14 |
+| 4. Export, Import & Locking | 5/5 | In Progress|  |
 
 ## Backlog
 
