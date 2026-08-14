@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-08-14)
 Phase: Milestone v1.0 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-08-14 — Milestone v1.0 completed and archived
+Last activity: 2026-08-14 - Completed quick task 260814-jno: crea il tag v1.1 se è tutto ok
 
 ## Performance Metrics
 
@@ -67,6 +67,12 @@ None yet.
 ### Blockers/Concerns
 
 - None blocking v1.0 closeout.
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 260814-jno | crea il tag v1.1 se è tutto ok | 2026-08-14 | 0cf9361 | [260814-jno-crea-il-tag-v1-1-se-tutto-ok](./quick/260814-jno-crea-il-tag-v1-1-se-tutto-ok/) |
 
 ## Deferred Items
 
