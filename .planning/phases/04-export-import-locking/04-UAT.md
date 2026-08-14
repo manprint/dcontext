@@ -1,8 +1,9 @@
 ---
 phase: 04-export-import-locking
 plan: 04
+refreshed_by: 04-05
 status: passed
-verified: 2026-08-14T01:36:00Z
+verified: 2026-08-14T03:02:00Z
 human_judgment: false
 coverage:
   - id: UAT-T22
@@ -13,7 +14,7 @@ coverage:
         status: pass
     human_judgment: false
   - id: UAT-T23
-    description: "Hostile, corrupt, schema/name-invalid, and unsafe-link archives fail before environment, Docker, context, or registry mutation; low-space and immutable-source branches are covered by targeted Go tests."
+    description: "Hostile, corrupt, schema/name-invalid, and unsafe-link archives fail before environment, Docker, context, or registry mutation."
     verification:
       - kind: e2e
         ref: "scripts/uat/t-23-archive-validation-no-mutation.sh"
@@ -27,10 +28,23 @@ coverage:
         status: pass
     human_judgment: false
   - id: UAT-T25
-    description: "Force import switches away from current context, fails at deterministic readiness fault, restores old filesystem/state/container/context, and removes stage/backup/helper residue."
+    description: "Force import rollback compares mount source/destination pairs semantically, retains exact security assertions, restores state, and cleans owned fixtures on assertion failure."
     verification:
+      - kind: unit
+        ref: "scripts/uat/test_t25_mount_comparator.py"
+        status: pass
       - kind: e2e
-        ref: "scripts/uat/t-25-import-force-rollback.sh"
+        ref: "scripts/uat/t-25-import-force-rollback.sh (3 isolated runs)"
+        status: pass
+    human_judgment: false
+  - id: UAT-CLEANUP
+    description: "Forced assertion failure preserves status 1, removes only registered container/context/root data, preserves unrelated dcontext resources until parent teardown, and records ordered cleanup."
+    verification:
+      - kind: integration
+        ref: "scripts/uat/test-owned-fixture-cleanup.sh"
+        status: pass
+      - kind: other
+        ref: "scripts/uat/lib.sh#cleanup_owned_fixture"
         status: pass
     human_judgment: false
   - id: UAT-T26
@@ -48,46 +62,54 @@ coverage:
         status: pass
     human_judgment: false
   - id: UAT-GATE
-    description: "Runner enumerates t-01 through t-26 and records exactly one pass for each required scenario."
+    description: "Final RESULTS.json contains exactly one pass record for every required t-01 through t-26 scenario."
     verification:
       - kind: e2e
-        ref: "scripts/uat/run.sh; scripts/uat/results/RESULTS.json"
+        ref: "scripts/uat/run.sh --validate-results scripts/uat/results/RESULTS.json"
         status: pass
     human_judgment: false
   - id: UAT-WORK-CLEAN
-    description: "Every Phase 4 scenario asserts archive/stage/backup/spool/helper paths under WORK and removes them; runner post-clean sees no dctx-uat WORK directories."
+    description: "Scenario WORK paths and archive/stage/backup/spool/helper residue are absent after the final full run."
     verification:
       - kind: e2e
-        ref: "scripts/uat/lib.sh#assert_work_only/assert_no_work_residue; scripts/uat/run.sh#postclean"
+        ref: "scripts/uat/lib.sh#assert_no_work_residue; scripts/uat/run.sh#postclean"
         status: pass
     human_judgment: false
   - id: UAT-HOST-CLEAN
-    description: "Docker default context has no dcontext containers or contexts and no /tmp/dctx-uat.* residue after the full suite."
+    description: "Docker default context has no dcontext containers or contexts and no /tmp/dctx-uat.* residue after the final full suite."
     verification:
       - kind: e2e
-        ref: "scripts/uat/run.sh#postclean"
+        ref: "scripts/uat/run.sh#postclean; docker --context default inspection"
         status: pass
     human_judgment: false
   - id: QUALITY
     description: "Full Go tests, vet, build, strict regression, and make test-all pass."
     verification:
       - kind: other
-        ref: "go test ./... -count=1; go vet ./...; make build; make test-all"
+        ref: "make test-all"
         status: pass
     human_judgment: false
 ---
 
 # Phase 4 UAT: Export, Import & Locking
 
-**Automated Docker UAT proves metadata-safe archive lifecycle, validation ordering, force rollback, fail-fast locking, strict scenario accounting, and clean teardown.**
+**Fresh automated evidence closes G-04-01 and G-04-02: semantic t-25 rollback comparison, ownership-scoped failure cleanup, three isolated t-25 passes, exact t-01..t-26 pass accounting, and clean host/WORK state.**
 
 ## Environment
 
 - Host Docker daemon: `29.7.2`
 - Host context used for assertions: `default`
 - Fixture isolation: per-scenario `WORK` with isolated `HOME`, `DOCKER_CONFIG`, and `TMPDIR`
-- Archive tooling: Go PAX/zstd production path; GNU tar/zstd plus Linux ACL/xattr tools only for fixtures/assertions
 - Human judgment: `false` for every coverage entry
+
+## Gap-Closure Evidence
+
+| Gap | Automated evidence | Result |
+|---|---|---|
+| G-04-01 | `python3 scripts/uat/test_t25_mount_comparator.py` | PASS; reordered equivalent pairs compare equal; changed source/destination, missing, extra, duplicate, and malformed records reject |
+| G-04-01 | `bash scripts/uat/test-owned-fixture-cleanup.sh` | PASS; child exit status exactly `1`, owned resources absent, unrelated resources observed before parent teardown, markers `container → context → root-data → generic-work` |
+| G-04-01 | `bash scripts/uat/t-25-import-force-rollback.sh` repeated runs 1–3 | PASS on all three isolated invocations; image, privileged, network mode, mount pairs, rollback state, context, and residue assertions active |
+| G-04-02 | `make test-all` | PASS; unit suite, strict regression, t-01..t-26, host-clean, exact-status validation, and vet |
 
 ## Scenario Evidence
 
@@ -115,29 +137,29 @@ coverage:
 | t-20 | `scripts/uat/t-20-remove-force-current-context.sh` | pass | `RESULTS.json` exact record |
 | t-21 | `scripts/uat/t-21-remove-confirmation.sh` | pass | `RESULTS.json` exact record |
 | t-22 | `scripts/uat/t-22-export-import-roundtrip.sh` | pass | archive identity/metadata/link assertions |
-| t-23 | `scripts/uat/t-23-archive-validation-no-mutation.sh` | pass | hostile archive matrix + targeted unit branches |
+| t-23 | `scripts/uat/t-23-archive-validation-no-mutation.sh` | pass | hostile archive matrix and no-mutation assertions |
 | t-24 | `scripts/uat/t-24-export-preconditions.sh` | pass | guard/precondition/no-output matrix |
-| t-25 | `scripts/uat/t-25-import-force-rollback.sh` | pass | current-context force rollback |
+| t-25 | `scripts/uat/t-25-import-force-rollback.sh` | pass | three isolated semantic rollback runs |
 | t-26 | `scripts/uat/t-26-lock-busy.sh` | pass | real flock contention and absent-root |
 
-All required scenarios have exactly one `status: pass` record. No skip, missing, duplicate, or failed record exists.
+Final `RESULTS.json` contains 27 records: one `unit-suite` pass plus exactly one `status: pass` record for each t-01 through t-26. No skip, missing, duplicate, failed, or unknown scenario record exists.
 
 ## Gate Evidence
 
 | Gate | Command | Result |
 |---|---|---|
-| Targeted scenarios | `bash scripts/uat/t-22-export-import-roundtrip.sh` | PASS |
-| Targeted scenarios | `bash scripts/uat/t-23-archive-validation-no-mutation.sh` | PASS |
-| Targeted scenarios | `bash scripts/uat/t-24-export-preconditions.sh` | PASS |
-| Targeted scenarios | `bash scripts/uat/t-25-import-force-rollback.sh` | PASS |
-| Targeted scenarios | `bash scripts/uat/t-26-lock-busy.sh` | PASS |
-| Strict regression | `bash scripts/uat/run-strict-regression.sh` | PASS; mixed pass/skip, missing, duplicate, and fail fixtures rejected |
-| Full Go tests | `go test ./... -count=1` | PASS |
-| Vet | `go vet ./...` | PASS |
-| Build | `make build` | PASS |
+| Comparator unit suite | `python3 scripts/uat/test_t25_mount_comparator.py` | PASS; 3 tests |
+| Owned cleanup regression | `bash scripts/uat/test-owned-fixture-cleanup.sh` | PASS |
+| Repeated rollback | `for run in 1 2 3; do bash scripts/uat/t-25-import-force-rollback.sh; done` | PASS; 3/3 |
+| Strict regression | `bash scripts/uat/run-strict-regression.sh` | PASS |
 | Full gate | `make test-all` | PASS |
-| Host-clean | `run.sh#postclean` | PASS; no dcontext containers/contexts/tmp dirs |
-| WORK-clean | scenario `assert_no_work_residue` + runner temp-dir check | PASS |
+| Exact result validation | `bash scripts/uat/run.sh --validate-results scripts/uat/results/RESULTS.json` | PASS; t-01..t-26 exactly once, all pass |
+| Build | `make build` via `run.sh` | PASS |
+| Go unit suite | `go test ./...` via `make test-all` | PASS |
+| Vet | `go vet ./...` via `make test-all` | PASS |
+| WORK-clean | `run.sh#postclean` and scenario `assert_no_work_residue` | PASS |
+| Host-clean | `run.sh#postclean`; default Docker inspection; `/tmp/dctx-uat.*` inspection | PASS; no containers, contexts, or tmp dirs |
+| Harness preservation | `git diff --exit-code -- scripts/uat/run.sh` | PASS; run.sh unchanged |
 
 ## Final Marker
 
