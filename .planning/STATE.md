@@ -5,15 +5,15 @@ milestone_name: Core dind Environments
 current_phase: 04
 current_phase_name: export-import-locking
 status: verifying
-stopped_at: Completed 04-06-PLAN.md
-last_updated: "2026-08-14T09:10:29.177Z"
+stopped_at: Completed 04-07-PLAN.md
+last_updated: "2026-08-14T09:26:26.827Z"
 last_activity: 2026-08-14
 last_activity_desc: Phase 04 Plan 06 complete — INT-02 concurrent create closure
 progress:
   total_phases: 4
-  completed_phases: 3
+  completed_phases: 4
   total_plans: 15
-  completed_plans: 14
+  completed_plans: 15
 ---
 
 # Project State
@@ -28,11 +28,11 @@ See: .planning/PROJECT.md (updated 2026-08-13)
 ## Current Position
 
 Phase: 04 — export-import-locking
-Plan: 6 of 7
+Plan: 7 of 7
 Status: Phase 04 verification pending
 Last activity: 2026-08-14 — Plan 04-06 complete
 
-Progress: [█████████░] 93%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
@@ -70,6 +70,7 @@ Progress: [█████████░] 93%
 | Phase 04 P05 | 30 min | 2 tasks | 8 files |
 | Phase 02 P03 | 14 min | 2 tasks | 4 files |
 | Phase 04 P06 | 95 min | 2 tasks | 9 files |
+| Phase 04 P07 | 10 min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -107,6 +108,8 @@ Recent decisions affecting current work:
 - [Phase ?]: Phase 2 Plan 3: pull failure retains creating env.json and performs no cleanup of unobserved resources; later rollback remains observed-ID based
 - [Phase ?]: Create uses shared global TryRLock only during short per-environment lock acquisition; non-create mutators retain exclusive AcquireMutationLocks semantics.
 - [Phase ?]: ReservePort remains separate from global registry locking and retains selected per-port flock through create success or rollback.
+- [Phase ?]: t-22 uses semantic mount-pair comparison while keeping image, privileged, network, digest, and metadata assertions exact
+- [Phase ?]: t-22 registers exact fixture ownership and uses status-preserving EXIT cleanup; run.sh remains unchanged
 
 ### Pending Todos
 
@@ -128,6 +131,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-14T09:08:35.585Z
-Stopped at: Completed 04-06-PLAN.md
+Last session: 2026-08-14T09:26:26.817Z
+Stopped at: Completed 04-07-PLAN.md
 Resume file: None
