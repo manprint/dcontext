@@ -2,16 +2,19 @@
 gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: milestone
-current_phase: 07
-current_phase_name: dockerized-rclone-uat
-status: executing
-stopped_at: "07-03 deferred: temporary TST-04 override; disposable clean host precondition unmet"
-last_updated: "2026-08-14T18:59:53.056Z"
+current_phase: 7
+current_phase_name: dockerized-rclone-stdin-stdout-uat
+status: planning
+stopped_at: ""
+last_updated: "2026-08-14T20:55:38.098Z"
 progress:
   total_phases: 3
-  completed_phases: 3
-  total_plans: 6
-  completed_plans: 6
+  completed_phases: 2
+  total_plans: 3
+  completed_plans: 3
+---
+
+Total Phases: 3
 ---
 
 # State: dcontext
@@ -20,14 +23,14 @@ progress:
 
 **Core Value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
 
-**Current Focus:** Phase 07 — dockerized-rclone-uat
+**Current Focus:** Phase 7 — dockerized-rclone-stdin-stdout-uat
 
 ## Current Position
 
-**Phase:** 07 (dockerized-rclone-uat) — EXECUTING
-**Plan:** 1 of 3
-**Status:** Executing Phase 07; TST-04 temporarily deferred and unverified
-**Progress:** ░░░░░░░░░░ [██████████] 100%
+**Phase:** 7 (dockerized-rclone-stdin-stdout-uat) — PLANNING
+**Plan:** 0 of 0
+**Status:** planning
+**Progress:** ░░░░░░░░░░ [] 0%
 
 ## Milestone Progress
 
@@ -35,7 +38,7 @@ progress:
 |-------|--------|-------|
 | 5. Import Streaming | Complete | 1/1 |
 | 6. Stdout Export | Complete | 2/2 |
-| 7. Dockerized rclone UAT | Not started | 0/2 |
+| 7. Dockerized rclone stdin/stdout UAT | Not started | 0/0 |
 
 ## Performance Metrics
 
@@ -66,14 +69,18 @@ progress:
 ### Blockers
 
 - `make test-all` blocked by pre-existing listener on 127.0.0.1:2375 (`internal/create/TestAllocatePortAscending`).
-- 07-03 halted: CLEAN_HOST, REPO_DIR, and REMOTE_EVIDENCE_DIR not configured; disposable clean host unavailable. No SSH, tests, cleanup, Docker mutation, or original-host inspection performed.
-- Temporary documentation override permits workflow continuation only; TST-04 remains failed/blocked and unverified. Future recheck requires CLEAN_HOST, REPO_DIR, and REMOTE_EVIDENCE_DIR, then `make test-e2e` and `make test-all` on disposable clean host with evidence. Do not clean current host or delete unrelated resources.
+- Phase 7 recreated; host blockers (unrelated containers + 127.0.0.1:2375 listener) must be preserved untouched per original constraint.
+
+### Roadmap Evolution
+
+- Phase 7 removed: Phase 7 fully reset and replanned from scratch; tST-04 deferral quick task 260814-te0 preserved.
+- Phase 7 edited: Phase 7 recreated from scratch: dockerized rclone stdin/stdout UAT; removed stale t-27/t-28/run.sh/run-strict-regression scripts
 
 ## Session Continuity
 
 **Last session:** 2026-08-14T18:59:53.049Z
 **Stopped at:** 07-03 deferred: temporary TST-04 override; disposable clean host precondition unmet
-**Resume file:** .planning/phases/07-dockerized-rclone-uat/07-03-PLAN.md
+**Resume file:** (run /gsd-discuss-phase 7 to begin)
 
-**Last action:** Created roadmap for v1.1 milestone
-**Next step:** Workflow may continue with TST-04 pending; later configure CLEAN_HOST, REPO_DIR, and REMOTE_EVIDENCE_DIR, run `make test-e2e` and `make test-all`, then re-verify. Do not clean current host.
+**Last action:** Phase 7 recreated from scratch; stale UAT scripts removed; ready for fresh planning
+**Next step:** Run `/gsd-discuss-phase 7` to capture UAT scope, then `/gsd-plan-phase 7`

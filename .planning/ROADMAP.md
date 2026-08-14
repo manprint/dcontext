@@ -12,7 +12,6 @@
 - [x] **Phase 5: Import Streaming** - Name override and stdin import for pipe composition (completed 2026-08-14)
   - [x] 05-01-PLAN.md — SpoolFromReader + cobra stdin/--name wiring + unit tests
 - [x] **Phase 6: Stdout Export** - Export to stdout with stderr-only diagnostics (completed 2026-08-14)
-- [ ] **Phase 7: Dockerized rclone UAT** - End-to-end round-trip integration testing
 
 ---
 
@@ -51,29 +50,23 @@ Plans:
 - [x] 06-01-PLAN.md — Explicit stdout export path and SIGPIPE handling
 - [x] 06-02-PLAN.md — Command, stream separation, and broken-pipe regression tests
 
-### Phase 7: Dockerized rclone UAT
-
-**Goal:** Automated integration tests exercise full stdin/stdout pipeline with real rclone
-**Depends on:** Phase 5, Phase 6
-**Requirements:** TST-01, TST-02, TST-03, TST-04
-**Success Criteria** (what must be TRUE):
-
-  1. UAT runs rclone in Docker container with temporary local remote
-  2. UAT verifies import from stdin (pipe from rclone cat) succeeds
-  3. UAT verifies export to stdout (pipe to rclone rcat) succeeds
-  4. UAT cleans up host completely — no containers, contexts, temp files, or rclone data remain
-
-**Plans**: TBD
-
----
-
 ## Progress
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 5. Import Streaming | 1/1 | Complete    | 2026-08-14 |
 | 6. Stdout Export | 2/2 | Complete    | 2026-08-14 |
-| 7. Dockerized rclone UAT | 0/2 | Not started | - |
+
+### Phase 7: dockerized rclone stdin/stdout UAT
+
+**Goal:** [To be planned]
+**Requirements**: TBD
+**Depends on:** Phase 6
+**Plans:** 0 plans
+
+Plans:
+
+- [ ] TBD (run /gsd-plan-phase 7 to break down)
 
 ---
 
