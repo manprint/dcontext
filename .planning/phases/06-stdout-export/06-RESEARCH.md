@@ -10,7 +10,7 @@ Phase 6 adds a `--stdout` flag to `docker dcontext export` that writes the archi
 
 The core insight is that `archive.Pack` already accepts `io.Writer` (verified: `internal/archive/archive.go:138` signature: `func Pack(sourceDir, rootName string, expected SourceIdentity, out io.Writer) error`), so writing to `os.Stdout` requires zero changes to the archive package. The main work is in `cmd/dcontext/export.go` (add flag, branch stdout path) and `internal/lifecycle/export.go` (add `ExportToStdout` function or parameterize `Export`). SIGPIPE handling relies on Go's default behavior on Linux: SIGPIPE is ignored for non-terminal stdout, and `EPIPE` returns as a normal write error from `enc.Close()`.
 
-**Primary recommendation:** Add `--stdout` bool flag to export command. Create `ExportToStdout()` function in lifecycle that calls `archive.Pack` with `os.Stdout` as the writer (no temp file needed since we're streaming directly). All messages via `opts.Stderr`. SIGPIPE: rely on Go default + check `enc.Close()` error.
+**Primary recommendation:** Add `--stdout` bool flag to export command. Create `ExportToStdout()` function in lifecycle that calls `archive.Pack` with an injected writer defaulting to `os.Stdout` (no temp file needed since we're streaming directly). All messages via `opts.Stderr`. Per locked D-06, lifecycle owns a scoped Linux `signal.Notify` subscription around this call, stops and drains it on return, and classifies only `EPIPE`/the associated SIGPIPE as successful completion.
 
 <user_constraints>
 ## User Constraints (from CONTEXT.md)
@@ -49,7 +49,7 @@ None — discussion stayed within phase scope
 | --stdout flag registration | cmd (cobra) | — | User interaction boundary; flag parsing |
 | Stdout archive write | lifecycle | archive (unchanged) | lifecycle.Export controls the write destination; archive.Pack already accepts io.Writer |
 | Stderr message routing | lifecycle | — | `opts.Stderr` already routes all messages; no change needed |
-| SIGPIPE handling | cmd (main.go or signal setup) | lifecycle | Signal registration belongs at process level; lifecycle handles write errors |
+| SIGPIPE handling | lifecycle (`ExportToStdout`) | cmd (flag/exit propagation) | D-06 locks signal.Notify to stdout export; scoped ownership avoids global command state and permits deterministic cleanup |
 | Temp file skip for stdout | lifecycle | — | When --stdout active, skip MkdirAll/TempFile/Rename; write directly |
 
 ## Standard Stack
@@ -164,7 +164,7 @@ cmd.Flags().BoolVar(&stdout, "stdout", false, "write archive to stdout for pipin
 - **Writing to stdout without checking `enc.Close()` error:** The zstd encoder's Close flushes the final frame. If Close fails (downstream closed pipe), the archive is truncated. Always capture the Close error via named return or err channel.
 - **Printing debug/log messages to stdout when --stdout active:** Any `fmt.Println` or `log.Print` to stdout corrupts the archive stream. All diagnostic output must go to `opts.Stderr`.
 - **Creating temp file for stdout export:** The temp-file-first approach (PITFALL-2 recommendation) is the safe default but doubles disk usage. For v1.1, write directly to stdout — the archive is streamed, not buffered. Document the tradeoff.
-- **Using `signal.Notify` for SIGPIPE when Go already handles it:** Go's default behavior on Linux is correct: SIGPIPE is ignored for non-terminal stdout, and `EPIPE` returns as a write error. Explicit `signal.Notify` for SIGPIPE is unnecessary and can interfere with Go's runtime handling.
+- **Leaving `signal.Notify` active globally:** D-06 requires notification, but subscription exists only during `ExportToStdout`; call `signal.Stop`, drain pending notifications, and close channel before return. Continue checking packer errors.
 
 ## Don't Hand-Roll
 
@@ -201,10 +201,10 @@ func exportToStdout(...) (err error) {
 **How to avoid:** Grep the entire export code path for `fmt.Print` or `log.Print` that targets stdout. All diagnostic output must use `opts.Stderr`. The existing export already uses `opts.Stderr` for its final message (export.go:104).
 **Warning signs:** Archive import fails with `zstd: invalid input` after export to stdout; extra text before the archive data in the pipe.
 
-### Pitfall 3: SIGPIPE explicit handling interferes with Go runtime
+### Pitfall 3: SIGPIPE scoped ownership and runtime interaction
 **What goes wrong:** Calling `signal.Notify(ch, syscall.SIGPIPE)` can interfere with Go's default SIGPIPE handling. Go's runtime ignores SIGPIPE for non-terminal stdout and translates the write error to `EPIPE`. Explicit signal handling can cause the signal to be delivered twice or prevent the error from being returned.
 **Why it happens:** Go's signal handling is integrated with the runtime. Custom `signal.Notify` for SIGPIPE changes the default behavior: instead of ignoring the signal, Go delivers it to your channel. If your handler doesn't call `signal.Reset(SIGPIPE)`, the signal may be re-raised.
-**How to avoid:** Do NOT use `signal.Notify` for SIGPIPE. Rely on Go's default behavior: SIGPIPE is ignored on non-terminal stdout, and `EPIPE` returns as a write error from `io.Copy`/`enc.Write`/`enc.Close`. Check these errors explicitly.
+**How to avoid:** Use `signal.Notify` only inside `ExportToStdout`, retain the packer error, map `errors.Is(err, syscall.EPIPE)` to nil per D-05, and stop/drain/close the subscription on every return. Preserve unrelated errors.
 **Warning signs:** Double SIGPIPE delivery; process crashes with SIGPIPE instead of clean exit.
 
 ### Pitfall 4: Temp file approach doubles disk usage
@@ -329,17 +329,18 @@ func exportToStdout(ctx context.Context, root, name string, opts RunOptions) (er
 
 **If this table is empty:** All claims in this research were verified or cited — no user confirmation needed.
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Should ExportToStdout write to temp file first for validation?**
+1. **Should ExportToStdout write to temp file first for validation? — RESOLVED: no.**
    - What we know: Writing directly to stdout means no local integrity check. The archive is validated by `Pack` itself (identity checks, env.json validation), but truncated archives from broken pipes won't be detected locally.
-   - What's unclear: Whether the risk of truncated archives is acceptable for v1.1.
-   - Recommendation: Write directly to stdout for v1.1. Document that stdout export is best-effort; verify with `zstd -t` after import. The temp-file approach doubles disk usage and adds latency.
+    - Decision: Write directly to injected stdout, defaulting to `os.Stdout`, per D-02. `archive.Pack` remains validation boundary; stdout mode creates no temp output, rename, or directory sync.
 
-2. **Should SIGPIPE exit 0 or non-zero?**
+2. **Should SIGPIPE exit 0 or non-zero? — RESOLVED: exit 0 for broken pipe only.**
    - What we know: CONTEXT.md D-05 says "exit 0 on SIGPIPE". But `PackEnvironment` returns an error on `EPIPE`, which would normally cause exit 1.
-   - What's unclear: How to distinguish SIGPIPE (exit 0) from other write errors (exit 1).
-   - Recommendation: Catch the error from `PackEnvironment`. If it's an `EPIPE` error (broken pipe), exit 0 per D-05. Otherwise exit non-zero. Use `errors.Is(err, syscall.EPIPE)` or check for `os.ErrClosed` / `net.ErrClosed` patterns.
+    - Decision: `ExportToStdout` installs scoped `signal.Notify` per D-06, checks packer/encoder error, and returns nil only for `errors.Is(err, syscall.EPIPE)` or the scoped notification associated with that write. All other errors remain non-nil.
+
+3. **Which tier owns signal.Notify? — RESOLVED: lifecycle, scoped to ExportToStdout.**
+    - Decision: Command tier owns flag parsing and error propagation. Lifecycle owns notification because D-06 couples it to pack/write operation. Stop, non-blockingly drain, and close channel on every return; repeated-call cleanup is automated-test coverage.
 
 ## Environment Availability
 
