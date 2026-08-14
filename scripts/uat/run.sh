@@ -40,6 +40,8 @@ EXPECTED_IDS=(
   t-24-export-preconditions
   t-25-import-force-rollback
   t-26-lock-busy
+  t-27-rclone-cat-import
+  t-28-rclone-rcat-export
 )
 
 record() { results+=("{\"id\":\"${1}\",\"script\":\"${2}\",\"status\":\"${3}\"}"); }
@@ -49,8 +51,10 @@ record() { results+=("{\"id\":\"${1}\",\"script\":\"${2}\",\"status\":\"${3}\"}"
 preflight() {
   local offenders=""
   offenders+="$(docker --context default ps -a --filter name=dcontext- --format '{{.Names}}' 2>/dev/null)"
+  offenders+="\n$(docker --context default ps -a --filter name=dcontext-rclone- --format '{{.Names}}' 2>/dev/null)"
   offenders+="\n$(docker --context default context ls --format '{{.Name}}' 2>/dev/null | grep '^dcontext-' || true)"
   offenders+="\n$(ls -d /tmp/dctx-uat.* 2>/dev/null || true)"
+  offenders+="\n$(ls -d /tmp/dctx-uat.*/rclone /tmp/dctx-uat.*/rclone/data /tmp/dctx-uat.*/rclone/*.tar.zst 2>/dev/null || true)"
   offenders="$(printf '%b' "$offenders" | sed '/^$/d' | sort -u)"
   if [ -n "${offenders}" ]; then
     echo "PRE-FLIGHT FAIL: pre-existing dcontext resources found — refusing to run:"
@@ -64,15 +68,17 @@ preflight() {
 postclean() {
   local leftovers=""
   leftovers+="$(docker --context default ps -a --filter name=dcontext- --format '{{.Names}}' 2>/dev/null)"
+  leftovers+="\n$(docker --context default ps -a --filter name=dcontext-rclone- --format '{{.Names}}' 2>/dev/null)"
   leftovers+="\n$(docker --context default context ls --format '{{.Name}}' 2>/dev/null | grep '^dcontext-' || true)"
   leftovers+="\n$(ls -d /tmp/dctx-uat.* 2>/dev/null || true)"
+  leftovers+="\n$(ls -d /tmp/dctx-uat.*/rclone /tmp/dctx-uat.*/rclone/data /tmp/dctx-uat.*/rclone/*.tar.zst 2>/dev/null || true)"
   leftovers="$(printf '%b' "$leftovers" | sed '/^$/d' | sort -u)"
   if [ -n "${leftovers}" ]; then
     echo "POST-CLEANUP FAIL: suite left resources behind:"
     printf '%s\n' "${leftovers}"
     failed=1
   else
-    echo "PASS host-clean: no dcontext-* containers/contexts/tmp dirs left behind"
+    echo "PASS host-clean: no dcontext/rclone containers/contexts/tmp/remote data left behind"
   fi
 }
 
@@ -122,10 +128,10 @@ for scenario, count in counts.items():
         errors.append(f"{scenario}: duplicate result records ({count})")
 
 if errors:
-    print("STRICT FAIL: required t-01..t-26 exact-pass matrix failed")
+   print("STRICT FAIL: required exact-pass scenario matrix failed")
     print("\n".join(f" - {error}" for error in errors))
     raise SystemExit(1)
-print("PASS strict-status: t-01..t-26 each have exactly one pass record")
+print("PASS strict-status: every required scenario has exactly one pass record")
 PY
 }
 
