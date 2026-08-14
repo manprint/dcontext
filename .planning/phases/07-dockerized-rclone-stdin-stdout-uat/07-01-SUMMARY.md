@@ -21,6 +21,11 @@ key-decisions:
 requirements-completed: [TST-01, TST-02, TST-03, TST-04]
 duration: 1 session
 completed: 2026-08-15
+status: complete
+actuals:
+  tokens: 1500
+  tasks: 3
+  commits: 3
 coverage:
   - deliverable: t-27 export/import rclone round-trip
     verification:
@@ -54,7 +59,10 @@ coverage:
 
 - `bash scripts/uat/t-27-export-stdout-to-rclone.sh`: PASS
 - `bash scripts/uat/t-28-import-rclone-to-stdin.sh`: PASS
+- `bash scripts/uat/run.sh`: PASS — 28/28 scenarios
 - `bash -n scripts/uat/run.sh scripts/uat/t-27-export-stdout-to-rclone.sh scripts/uat/t-28-import-rclone-to-stdin.sh`: PASS
+
+See `07-VERIFICATION.md` for canonical phase verification record.
 
 ## Issues Encountered
 
