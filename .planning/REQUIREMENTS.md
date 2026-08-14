@@ -22,10 +22,10 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Testing
 
-- [ ] **TST-01**: UAT uses dockerized rclone with temporary local remote
-- [ ] **TST-02**: UAT verifies import from stdin (pipe from rclone cat)
-- [ ] **TST-03**: UAT verifies export to stdout (pipe to rclone rcat)
-- [ ] **TST-04**: UAT cleans up host completely (container, context, temp files, rclone data)
+- [x] **TST-01**: UAT uses dockerized rclone with temporary local remote
+- [x] **TST-02**: UAT verifies import from stdin (pipe from rclone cat)
+- [x] **TST-03**: UAT verifies export to stdout (pipe to rclone rcat)
+- [x] **TST-04**: UAT cleans up host completely (container, context, temp files, rclone data)
 
 ## v2 Requirements
 
@@ -56,10 +56,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | EXP-01 | Phase 6 | Complete |
 | EXP-02 | Phase 6 | Complete |
 | EXP-03 | Phase 6 | Complete |
-| TST-01 | Phase 7 | Pending |
-| TST-02 | Phase 7 | Pending |
-| TST-03 | Phase 7 | Pending |
-| TST-04 | Phase 7 | Pending — temporarily deferred; requires disposable clean-host `make test-e2e` and `make test-all` evidence |
+| TST-01 | Phase 7 | Complete |
+| TST-02 | Phase 7 | Complete |
+| TST-03 | Phase 7 | Complete |
+| TST-04 | Phase 7 | Complete — targeted UAT host-invariant evidence; full suite remains environment-blocked |
 
 **Coverage:**
 

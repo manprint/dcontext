@@ -59,14 +59,14 @@ Plans:
 
 ### Phase 7: dockerized rclone stdin/stdout UAT
 
-**Goal:** [To be planned]
-**Requirements**: TBD
+**Goal:** Validate stdin/stdout streaming through dockerized rclone with isolated local remote.
+**Requirements**: TST-01, TST-02, TST-03, TST-04
 **Depends on:** Phase 6
-**Plans:** 0 plans
+**Plans:** 1/1 plans complete
 
 Plans:
 
-- [ ] TBD (run /gsd-plan-phase 7 to break down)
+- [x] 07-01-PLAN.md — dockerized rclone export/import UAT scripts and runner
 
 ---
 
