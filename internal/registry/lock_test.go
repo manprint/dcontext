@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -175,11 +176,64 @@ func TestAcquireMutationLocksSubprocessReleasesGlobalBeforeEnvironmentLock(t *te
 	}
 }
 
+func TestCreateMutationLocksIndependentNames(t *testing.T) {
+	stateRoot := filepath.Join(t.TempDir(), "state")
+	ready := filepath.Join(t.TempDir(), "ready")
+	release := filepath.Join(t.TempDir(), "release")
+
+	cmd := exec.Command(os.Args[0], "-test.run=TestLockSubprocessHelper$", "-test.v")
+	cmd.Env = append(os.Environ(),
+		"DCTX_LOCK_HELPER=create-hold",
+		"DCTX_LOCK_STATE="+stateRoot,
+		"DCTX_LOCK_READY="+ready,
+		"DCTX_LOCK_RELEASE="+release,
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = os.WriteFile(release, nil, 0o600)
+		_ = cmd.Wait()
+	}()
+	waitForLockMarker(t, ready)
+
+	other, err := AcquireCreateMutationLocks(stateRoot, "env-b")
+	if err != nil {
+		t.Fatalf("independent create was rejected: %v", err)
+	}
+	if err := other.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+
+	started := time.Now()
+	_, err = AcquireCreateMutationLocks(stateRoot, "env-a")
+	if err == nil || err.Error() != "environment 'env-a' is busy" {
+		t.Fatalf("same-name contention error = %v, want exact environment error", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("same-name contention waited %s, want fail-fast", elapsed)
+	}
+}
+
 func TestLockSubprocessHelper(t *testing.T) {
-	if os.Getenv("DCTX_LOCK_HELPER") != "hold" {
+	helper := os.Getenv("DCTX_LOCK_HELPER")
+	if helper == "" {
 		return
 	}
-	locks, err := AcquireMutationLocks(os.Getenv("DCTX_LOCK_STATE"), "demo")
+	name := "demo"
+	acquire := AcquireMutationLocks
+	if helper == "create-hold" {
+		name = "env-a"
+		acquire = func(stateRoot string, names ...string) (*MutationLocks, error) {
+			if len(names) != 1 {
+				return nil, errors.New("create helper requires one name")
+			}
+			return AcquireCreateMutationLocks(stateRoot, names[0])
+		}
+	} else if helper != "hold" {
+		t.Fatal("unknown lock helper mode")
+	}
+	locks, err := acquire(os.Getenv("DCTX_LOCK_STATE"), name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,6 +248,20 @@ func TestLockSubprocessHelper(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("parent did not release helper")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func waitForLockMarker(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("lock helper did not become ready")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -233,4 +301,89 @@ func TestReservePortUsesDistinctLocksAndReleases(t *testing.T) {
 		t.Logf("released port %d was not first reusable candidate; reserved %d", first, third)
 	}
 	releaseThird()
+}
+
+func TestReservePortAcrossProcesses(t *testing.T) {
+	stateRoot := filepath.Join(t.TempDir(), "state")
+	ready := filepath.Join(t.TempDir(), "ready")
+	release := filepath.Join(t.TempDir(), "release")
+	portPath := filepath.Join(t.TempDir(), "port")
+
+	cmd := exec.Command(os.Args[0], "-test.run=TestPortReservationSubprocessHelper$", "-test.v")
+	cmd.Env = append(os.Environ(),
+		"DCTX_PORT_HELPER=hold",
+		"DCTX_PORT_STATE="+stateRoot,
+		"DCTX_PORT_READY="+ready,
+		"DCTX_PORT_RELEASE="+release,
+		"DCTX_PORT_RESULT="+portPath,
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = os.WriteFile(release, nil, 0o600)
+		_ = cmd.Wait()
+	}()
+	waitForLockMarker(t, ready)
+
+	childPortBytes, err := os.ReadFile(portPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	childPort, err := strconv.Atoi(strings.TrimSpace(string(childPortBytes)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parentPort, releaseParent, err := ReservePort(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parentPort == childPort {
+		releaseParent()
+		t.Fatalf("cross-process reservations reused port %d", childPort)
+	}
+	releaseParent()
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+
+	third, releaseThird, err := ReservePort(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third != childPort {
+		releaseThird()
+		t.Fatalf("released port = %d, want child port %d for reuse", third, childPort)
+	}
+	releaseThird()
+}
+
+func TestPortReservationSubprocessHelper(t *testing.T) {
+	if os.Getenv("DCTX_PORT_HELPER") != "hold" {
+		return
+	}
+	port, release, err := ReservePort(os.Getenv("DCTX_PORT_STATE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := os.WriteFile(os.Getenv("DCTX_PORT_RESULT"), []byte(strconv.Itoa(port)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("DCTX_PORT_READY"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(os.Getenv("DCTX_PORT_RELEASE")); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("port helper release signal not received")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }

@@ -51,7 +51,7 @@ func newCreateCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			locks, err := acquireMutationLocks(stateRoot, args[0])
+			locks, err := acquireCreateMutationLocks(stateRoot, args[0])
 			if err != nil {
 				return err
 			}

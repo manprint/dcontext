@@ -29,3 +29,11 @@ func acquireMutationLocks(stateRoot string, names ...string) (*registry.Mutation
 	}
 	return locks, nil
 }
+
+func acquireCreateMutationLocks(stateRoot, name string) (*registry.MutationLocks, error) {
+	locks, err := registry.AcquireCreateMutationLocks(stateRoot, name)
+	if err != nil {
+		return nil, fmt.Errorf("acquire mutation lock: %w", err)
+	}
+	return locks, nil
+}

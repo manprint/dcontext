@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"syscall"
+	"time"
 
 	"github.com/gofrs/flock"
 )
@@ -88,6 +89,77 @@ func AcquireMutationLocks(stateRoot string, names ...string) (*MutationLocks, er
 		return nil, err
 	}
 	return &MutationLocks{locks: locks}, nil
+}
+
+// AcquireCreateMutationLocks reserves the registry for the short create lock
+// handoff, then retains only the sorted per-environment locks. Create callers
+// share the global reservation so independent creates can overlap; the global
+// reservation is retried briefly only to let an exclusive non-create mutation
+// finish its own short acquisition phase.
+func AcquireCreateMutationLocks(stateRoot string, name string) (*MutationLocks, error) {
+	ordered, err := uniqueSortedLockNames([]string{name})
+	if err != nil {
+		return nil, err
+	}
+	name = ordered[0]
+	if err := ensureStateRoot(stateRoot); err != nil {
+		return nil, err
+	}
+	if err := ensureLocksRoot(stateRoot); err != nil {
+		return nil, err
+	}
+
+	global := flock.New(filepath.Join(stateRoot, ".lock"), flock.SetPermissions(0o600))
+	ok, err := trySharedGlobal(global)
+	if err != nil {
+		_ = global.Close()
+		return nil, err
+	}
+	if !ok {
+		_ = global.Close()
+		return nil, ErrRegistryBusy
+	}
+	if err := secureLockPath(global.Path()); err != nil {
+		_ = global.Unlock()
+		return nil, err
+	}
+
+	lock := flock.New(filepath.Join(stateRoot, "locks", name+".lock"), flock.SetPermissions(0o600))
+	ok, err = lock.TryLock()
+	if err != nil {
+		_ = lock.Close()
+		_ = global.Unlock()
+		return nil, err
+	}
+	if !ok {
+		_ = lock.Close()
+		_ = global.Unlock()
+		return nil, fmt.Errorf("environment '%s' is busy", name)
+	}
+	if err := secureLockPath(lock.Path()); err != nil {
+		_ = lock.Unlock()
+		_ = global.Unlock()
+		return nil, err
+	}
+	if err := global.Unlock(); err != nil {
+		_ = lock.Unlock()
+		return nil, err
+	}
+	return &MutationLocks{locks: []*flock.Flock{lock}}, nil
+}
+
+func trySharedGlobal(global *flock.Flock) (bool, error) {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		ok, err := global.TryRLock()
+		if err != nil || ok {
+			return ok, err
+		}
+		if !time.Now().Before(deadline) {
+			return false, nil
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // Unlock releases per-environment locks in reverse acquisition order.

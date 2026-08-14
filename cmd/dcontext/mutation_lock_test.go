@@ -65,6 +65,28 @@ func TestMutationAdapterReleasesGlobalAfterPerEnvironmentAcquire(t *testing.T) {
 	}
 }
 
+func TestCreateMutationAdapterIndependentNamesAndBusyText(t *testing.T) {
+	stateRoot := t.TempDir()
+	held, err := acquireCreateMutationLocks(stateRoot, "env-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Unlock()
+
+	other, err := acquireCreateMutationLocks(stateRoot, "env-b")
+	if err != nil {
+		t.Fatalf("independent create adapter rejected: %v", err)
+	}
+	if err := other.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = acquireCreateMutationLocks(stateRoot, "env-a")
+	if err == nil || err.Error() != "acquire mutation lock: environment 'env-a' is busy" {
+		t.Fatalf("create adapter busy error = %v", err)
+	}
+}
+
 func TestMutatingCommandsGuardBeforePathsOrHost(t *testing.T) {
 	for _, command := range []struct {
 		name string
