@@ -17,6 +17,8 @@ ENV_DIR="${HOME}/.dcontext/environments/${ENV}"
 DATA_DIR="${ENV_DIR}/data"
 ARCHIVE=""
 
+register_owned_fixture container "${CN}" context "${CN}" root_data "${ENV_DIR}"
+
 docker dcontext create "${ENV}" >/dev/null 2>&1 || fail "${ID}" "create fixture"
 docker dcontext deactivate "${ENV}" >/dev/null 2>&1 || fail "${ID}" "stop fixture"
 
@@ -48,7 +50,10 @@ read -r root_mode root_mtime root_uid <<<"${root_stat}"
 meta_xattr="$(getfattr --only-values -n user.dcontext.test "${DATA_DIR}/metadata.bin" 2>/dev/null)"
 meta_acl="$(getfacl -p "${DATA_DIR}/metadata.bin" | grep -E '^user:nobody:' || true)"
 image_digest="$(jq -r .digest "${ENV_DIR}/env.json")"
-container_config="$(docker_default inspect "${CN}" --format '{{.Config.Image}}|{{.HostConfig.Privileged}}|{{.HostConfig.NetworkMode}}|{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}')"
+original_image="$(docker_default inspect "${CN}" --format '{{.Config.Image}}')"
+original_privileged="$(docker_default inspect "${CN}" --format '{{.HostConfig.Privileged}}')"
+original_network="$(docker_default inspect "${CN}" --format '{{.HostConfig.NetworkMode}}')"
+original_mounts="$(docker_default inspect "${CN}" --format '{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}')"
 
 mkdir -p "${WORK}/archives"
 (cd "${WORK}" && docker --context default dcontext export "${ENV}") >/dev/null 2>"${WORK}/export.stderr" || fail "${ID}" "export"
@@ -88,11 +93,20 @@ assert_eq "$(getfacl -p "${DATA_DIR}/metadata.bin" 2>/dev/null | grep -E '^user:
 [ "$(stat -c '%d:%i' "${DATA_DIR}/root-owned.bin")" = "$(stat -c '%d:%i' "${DATA_DIR}/root-hardlink.bin")" ] || fail "${ID}" "hardlink identity"
 assert_eq "$(readlink "${DATA_DIR}/root-symlink.bin")" "root-owned.bin" "${ID} symlink"
 
-imported_config="$(docker_default inspect "${CN}" --format '{{.Config.Image}}|{{.HostConfig.Privileged}}|{{.HostConfig.NetworkMode}}|{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}')"
-assert_eq "${imported_config}" "${container_config}" "${ID} container identity/config"
+imported_image="$(docker_default inspect "${CN}" --format '{{.Config.Image}}')"
+imported_privileged="$(docker_default inspect "${CN}" --format '{{.HostConfig.Privileged}}')"
+imported_network="$(docker_default inspect "${CN}" --format '{{.HostConfig.NetworkMode}}')"
+imported_mounts="$(docker_default inspect "${CN}" --format '{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}')"
+assert_eq "${imported_image}" "${original_image}" "${ID} container image"
+assert_eq "${imported_privileged}" "${original_privileged}" "${ID} container privileged"
+assert_eq "${imported_network}" "${original_network}" "${ID} container network mode"
+if ! python3 "$(dirname "${BASH_SOURCE[0]}")/t25_mount_comparator.py" "${original_mounts}" "${imported_mounts}"; then
+  fail "${ID}" "container mount source/destination pairs"
+fi
 assert_eq "$(jq -r .digest "${ENV_DIR}/env.json")" "${image_digest}" "${ID} imported image digest"
 
 docker dcontext remove "${ENV}" --force >/dev/null 2>&1 || fail "${ID}" "cleanup imported fixture"
+unregister_owned_fixture
 rm -f "${ARCHIVE}" "${WORK}/archive.list" "${WORK}/export.stderr" "${WORK}/import.stderr"
 assert_no_work_residue "${ID}" "${ENV_DIR}" "${ARCHIVE}"
 pass "${ID}"
