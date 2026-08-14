@@ -2,8 +2,12 @@ package dockerops
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
+	"strings"
 
+	"github.com/moby/moby/api/types/image"
 	"github.com/moby/moby/client"
 )
 
@@ -13,9 +17,31 @@ import (
 // internal/list defines; golden tests fake those interfaces, never Host
 // (testability seam).
 type Host struct {
-	c *client.Client
+	c   *client.Client
 	api archiveDockerAPI
 }
+
+// ImageState is the local image identity used by import preflight.
+type ImageState struct {
+	Exists        bool
+	ID            string
+	CanonicalTag  string
+	RepoDigests   []string
+	ContentDigest string
+	Available     bool
+}
+
+// ContainerSnapshot captures enough exact identity to recreate an environment
+// container after a forced replacement rollback.
+type ContainerSnapshot struct {
+	Exists  bool
+	Running bool
+	ID      string
+	Image   string
+	Config  client.ContainerCreateOptions
+}
+
+var ErrImageNotFound = errors.New("image not found")
 
 // NewHost creates a Host backed by the pinned host-socket client (SEC-03).
 // Construction makes no daemon traffic — API negotiation is lazy on the first
@@ -67,6 +93,84 @@ func (h *Host) RunContainer(ctx context.Context, cfg client.ContainerCreateOptio
 // teardown, Pattern 4).
 func (h *Host) RemoveContainer(ctx context.Context, id string) error {
 	return RemoveContainer(ctx, h.c, id)
+}
+
+// InspectImage returns the local image's tag and immutable identities. A
+// missing local reference is represented by Exists=false, while daemon errors
+// remain errors so callers cannot mistake an outage for an absent image.
+func (h *Host) InspectImage(ctx context.Context, ref string) (ImageState, error) {
+	inspected, err := h.c.ImageInspect(ctx, ref)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "no such image") || strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return ImageState{}, fmt.Errorf("%w: %s", ErrImageNotFound, ref)
+		}
+		return ImageState{}, err
+	}
+	return imageState(inspected.InspectResponse), nil
+}
+
+func imageState(inspected image.InspectResponse) ImageState {
+	tag := ""
+	if len(inspected.RepoTags) > 0 {
+		tag = inspected.RepoTags[0]
+	}
+	return ImageState{
+		Exists:        inspected.ID != "",
+		ID:            inspected.ID,
+		CanonicalTag:  tag,
+		RepoDigests:   append([]string(nil), inspected.RepoDigests...),
+		ContentDigest: inspected.ID,
+		Available:     inspected.ID != "",
+	}
+}
+
+func (h *Host) PullImageState(ctx context.Context, ref string, w io.Writer) (ImageState, error) {
+	if err := PullImage(ctx, h.c, ref, w); err != nil {
+		return ImageState{}, err
+	}
+	return h.InspectImage(ctx, ref)
+}
+
+func (h *Host) ImageAvailable(ctx context.Context, id string) (bool, error) {
+	if id == "" {
+		return false, nil
+	}
+	inspected, err := h.c.ImageInspect(ctx, id)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "no such image") || strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return false, nil
+		}
+		return false, err
+	}
+	return inspected.ID != "", nil
+}
+
+func (h *Host) RemoveImage(ctx context.Context, id string) error {
+	_, err := h.c.ImageRemove(ctx, id, client.ImageRemoveOptions{Force: false, PruneChildren: false})
+	return err
+}
+
+func (h *Host) ContainerSnapshot(ctx context.Context, name string) (ContainerSnapshot, error) {
+	inspected, err := h.c.ContainerInspect(ctx, name, client.ContainerInspectOptions{Size: false})
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "no such container") || strings.Contains(strings.ToLower(err.Error()), "not found") {
+			return ContainerSnapshot{}, nil
+		}
+		return ContainerSnapshot{}, err
+	}
+	snapshot := ContainerSnapshot{Exists: true, ID: inspected.Container.ID}
+	if inspected.Container.Config != nil {
+		snapshot.Image = inspected.Container.Config.Image
+	}
+	snapshot.Config = client.ContainerCreateOptions{
+		Name:       strings.TrimPrefix(inspected.Container.Name, "/"),
+		Config:     inspected.Container.Config,
+		HostConfig: inspected.Container.HostConfig,
+	}
+	if inspected.Container.State != nil {
+		snapshot.Running = inspected.Container.State.Running
+	}
+	return snapshot, nil
 }
 
 // ContainerExists reports whether a container with the exact name exists on
