@@ -82,9 +82,12 @@ func (h *Host) PackEnvironment(ctx context.Context, sourceDir, rootName string, 
 	return h.runArchiveHelper(ctx, cfg, archiveOut)
 }
 
-// ExtractEnvironment consumes only an already-opened immutable spool
-// descriptor. The /proc fd bind means replacing the caller's original archive
-// pathname cannot redirect the helper to different bytes.
+// ExtractEnvironment consumes only the private immutable spool created by
+// lifecycle.SpoolImport. The spool is opened before validation and lives under
+// the isolated temporary directory; the original caller pathname is never
+// passed to Docker. Docker daemons cannot reliably bind another process's
+// /proc/<pid>/fd path, so the daemon-local bind uses the spool's stable private
+// pathname while the open descriptor remains the lifecycle identity anchor.
 func (h *Host) ExtractEnvironment(ctx context.Context, archiveSpool *os.File, stageDir string) error {
 	if archiveSpool == nil {
 		return errors.New("archive spool is nil")
@@ -106,10 +109,9 @@ func (h *Host) ExtractEnvironment(ctx context.Context, archiveSpool *os.File, st
 	if err := validateHelperPath(executable); err != nil {
 		return fmt.Errorf("archive helper executable: %w", err)
 	}
-	fdPath := fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), archiveSpool.Fd())
 	args := []string{helperExecutable, "--archive-helper", "extract", "--archive", helperArchiveMount, "--stage", helperStageMount}
 	cfg := helperContainerConfig(args, []string{
-		fdPath + ":" + helperArchiveMount + ":ro",
+		archiveSpool.Name() + ":" + helperArchiveMount + ":ro",
 		stageDir + ":" + helperStageMount + ":rw",
 		executable + ":" + helperExecutable + ":ro",
 	})
@@ -187,7 +189,6 @@ func (h *Host) archiveAPI() archiveDockerAPI {
 
 func helperContainerConfig(args, binds []string) client.ContainerCreateOptions {
 	return client.ContainerCreateOptions{
-		Image: helperImage,
 		Config: &container.Config{
 			Image:        helperImage,
 			Cmd:          args,

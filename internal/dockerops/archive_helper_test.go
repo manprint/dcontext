@@ -103,7 +103,7 @@ func TestExtractEnvironmentUsesOpenedSpoolDescriptor(t *testing.T) {
 	if err := host.ExtractEnvironment(context.Background(), file, filepath.Join(dir, "stage")); err != nil {
 		t.Fatal(err)
 	}
-	if len(fake.created.HostConfig.Binds) != 3 || fake.created.HostConfig.Binds[0] != "/proc/"+itoa(os.Getpid())+"/fd/"+itoa(int(file.Fd()))+":/dcontext-archive:ro" {
+	if len(fake.created.HostConfig.Binds) != 3 || fake.created.HostConfig.Binds[0] != file.Name()+":/dcontext-archive:ro" {
 		t.Fatalf("spool bind = %#v", fake.created.HostConfig.Binds)
 	}
 }

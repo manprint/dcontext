@@ -8,7 +8,8 @@ WORK="${UAT_WORK_DIR:-$(mktemp -d /tmp/dctx-uat.XXXXXX)}"
 
 export HOME="${WORK}/home"
 export DOCKER_CONFIG="${HOME}/.docker"
-mkdir -p "${DOCKER_CONFIG}/cli-plugins" "${HOME}/.dcontext/environments"
+export TMPDIR="${WORK}/tmp"
+mkdir -p "${DOCKER_CONFIG}/cli-plugins" "${HOME}/.dcontext/environments" "${TMPDIR}"
 
 install -m 755 "${ROOT}/docker-dcontext" "${DOCKER_CONFIG}/cli-plugins/" \
   || { echo "FAIL: cannot install plugin binary (run: make build)"; exit 1; }
@@ -24,9 +25,44 @@ assert_json() { printf '%s' "${1}" | jq -e . >/dev/null 2>&1 || fail "${3}" "inv
 need_jq() { command -v jq >/dev/null 2>&1 || fail "${1}" "jq not installed"; }
 need_curl() { command -v curl >/dev/null 2>&1 || fail "${1}" "curl not installed"; }
 
-# Exit 77 = skipped (runner records status: unknown; never auto-passes).
+# Required scenarios fail explicitly when their host prerequisite is absent.
 need_daemon() {
-  docker info >/dev/null 2>&1 || { echo "SKIP ${1}: host daemon unreachable"; exit 77; }
+  docker --context default info >/dev/null 2>&1 || fail "${1}" "required host Docker daemon is unreachable"
+}
+
+need_cmd() {
+  command -v "${1}" >/dev/null 2>&1 || fail "${2}" "required command '${1}' is unavailable"
+}
+
+docker_default() { docker --context default "$@"; }
+
+# Every archive, fixture, helper, log, and temporary path must remain below the
+# isolated WORK root. realpath also catches an existing symlink that escapes it.
+assert_work_only() {
+  local path="$1" id="$2" resolved work_root
+  work_root="$(realpath -m -- "${WORK}")"
+  resolved="$(realpath -m -- "${path}")"
+  case "${resolved}" in
+    "${work_root}"|"${work_root}"/*) ;;
+    *) fail "${id}" "path escapes isolated WORK: ${path} -> ${resolved}" ;;
+  esac
+}
+
+# Assert explicit scenario paths are gone and reject known archive/staging/
+# helper residue anywhere under WORK. Harness HOME/plugin files are expected.
+assert_no_work_residue() {
+  local id="$1" path leftovers
+  shift
+  for path in "$@"; do
+    [ ! -e "${path}" ] || fail "${id}" "unexpected WORK residue: ${path}"
+  done
+  leftovers="$(find "${WORK}" -mindepth 1 \( \
+    -name '*.tar.zst' -o -name '*.tmp' -o -name '*.spool' -o \
+    -name '.archive-*' -o -name '.dcontext-import-*' -o \
+    -name '*import-stage*' -o -name '*import-backup*' -o \
+    -name '*archive-helper*' -o -name '*port-holder*' -o -name '*lock-holder*' \
+  \) -print 2>/dev/null)"
+  [ -z "${leftovers}" ] || fail "${id}" "unexpected archive/stage/helper residue under WORK: ${leftovers}"
 }
 
 make_env() { # name version
@@ -51,16 +87,24 @@ EOF
 root_clean() {
   local p
   for p in "$@"; do
+    assert_work_only "${p}" root-clean-path
     case "${p}" in
-      "${WORK}"*)
-        docker --context default run --rm -v "${WORK}:/work" alpine rm -rf "/work${p#"${WORK}"}" >/dev/null 2>&1 || true
+      "${WORK}"|"${WORK}"/*)
+        docker_default run --rm -v "${WORK}:/work" alpine rm -rf "/work${p#"${WORK}"}" >/dev/null 2>&1 || true
         ;;
     esac
   done
 }
 
 # cleanup removes the whole WORK dir, INCLUDING root-owned content (dind
-# writes) via the root helper — so even FAIL paths leave the host clean for
-# run.sh's post-cleanup contract, not just pass paths.
-cleanup() { docker context use default >/dev/null 2>&1 || true; root_clean "${WORK}"; rm -rf "${WORK}"; }
+# writes) via the root helper — so even FAIL paths leave the host clean.
+cleanup() {
+  if [ "${UAT_KEEP_WORK:-0}" = "1" ]; then
+    docker context use default >/dev/null 2>&1 || true
+    return
+  fi
+  docker context use default >/dev/null 2>&1 || true
+  docker_default run --rm -v "${WORK}:/work" alpine rm -rf /work >/dev/null 2>&1 || true
+  rm -rf "${WORK}"
+}
 trap cleanup EXIT

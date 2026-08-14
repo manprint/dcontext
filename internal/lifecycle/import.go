@@ -220,13 +220,17 @@ func Import(ctx context.Context, root string, source *ImportSource, force bool, 
 			_ = cleanupImportDir(ctx, opts, stage)
 		}
 	}()
-	if err := opts.Extractor.ExtractEnvironment(ctx, source.File, stage); err != nil {
+	// The archive engine materializes the validated root contents directly into
+	// its destination. Give it a named child so the sibling stage itself can be
+	// discarded after the atomic rename and rollback journal remains explicit.
+	extractionStage := filepath.Join(stage, name)
+	if err := os.MkdirAll(extractionStage, 0o700); err != nil {
+		return fmt.Errorf("create named import stage: %w", err)
+	}
+	if err := opts.Extractor.ExtractEnvironment(ctx, source.File, extractionStage); err != nil {
 		return fmt.Errorf("extract import archive: %w", err)
 	}
-	stagedEnv := filepath.Join(stage, name)
-	if !pathExists(stagedEnv) {
-		return errors.New("import archive extraction did not produce environment root")
-	}
+	stagedEnv := extractionStage
 
 	if !force {
 		err := normalImport(ctx, root, name, stagedEnv, source.Inspection.Env, image, imageOwned, opts, &stageKept)
@@ -303,6 +307,9 @@ func normalImport(ctx context.Context, root, name, staged string, env registry.E
 			rollbackErrs = append(rollbackErrs, "rollback cleanup directory: "+err.Error())
 		}
 		if len(rollbackErrs) == 0 {
+			if pathExists(envDir) {
+				_ = os.RemoveAll(envDir)
+			}
 			return fmt.Errorf("import failed: %w; rollback: complete", cause)
 		}
 		return fmt.Errorf("import failed: %v; rollback: %s", cause, strings.Join(rollbackErrs, "; "))
@@ -509,8 +516,10 @@ func forceImport(ctx context.Context, root, name, staged string, newEnv registry
 		if err := cleanupImportDir(ctx, opts, backup); err != nil {
 			return fmt.Errorf("import committed; cleanup backup: %w", err)
 		}
-		if err := os.Remove(backup); err != nil {
-			return fmt.Errorf("import committed; cleanup backup path: %w", err)
+		if pathExists(backup) {
+			if err := os.Remove(backup); err != nil {
+				return fmt.Errorf("import committed; cleanup backup path: %w", err)
+			}
 		}
 	}
 	return nil
@@ -584,7 +593,7 @@ func cleanupImportDir(ctx context.Context, opts RunOptions, dir string) error {
 	if err := opts.Host.RemoveDataDir(ctx, dir); err != nil {
 		return err
 	}
-	return os.Remove(dir)
+	return os.RemoveAll(dir)
 }
 
 func pathExists(path string) bool {

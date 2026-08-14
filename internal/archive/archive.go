@@ -283,6 +283,9 @@ func headerFor(name, archiveName string, info os.FileInfo, hardlink *string) (*t
 		Format:     tar.FormatPAX,
 		PAXRecords: make(map[string]string, len(xattrs)),
 	}
+	if info.IsDir() && !strings.HasSuffix(h.Name, "/") {
+		h.Name += "/"
+	}
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		h.Uid = int(st.Uid)
 		h.Gid = int(st.Gid)
