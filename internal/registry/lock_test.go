@@ -375,6 +375,59 @@ func TestReservePortAcrossProcesses(t *testing.T) {
 	releaseThird()
 }
 
+// TestReservePortSkipsEnvClaimedPorts: a port recorded in an EXISTING
+// environment's env.json must never be re-allocated, even when nothing is
+// listening on it (the env is stopped). The env.json record is the persistent
+// claim; the live socket probe alone would wrongly reuse it (the switch bug:
+// two envs sharing 127.0.0.1:2375 collide under host networking).
+func TestReservePortSkipsEnvClaimedPorts(t *testing.T) {
+	stateRoot := t.TempDir()
+	envRoot := filepath.Join(stateRoot, "environments")
+	if err := os.MkdirAll(filepath.Join(envRoot, "alpha"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteEnv(filepath.Join(envRoot, "alpha", "env.json"), Env{Name: "alpha", Port: 2375}); err != nil {
+		t.Fatal(err)
+	}
+
+	port, release, err := ReservePort(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if port == 2375 {
+		t.Fatalf("ReservePort returned env-claimed port %d", port)
+	}
+	if port <= 2375 {
+		t.Fatalf("ReservePort = %d, want the first port after the claimed 2375", port)
+	}
+}
+
+// TestReservePortSkipsAllEnvClaimedPorts: consecutive claimed ports are all
+// skipped, proving the exclusion set is built from the registry, not just the
+// first conflict.
+func TestReservePortSkipsAllEnvClaimedPorts(t *testing.T) {
+	stateRoot := t.TempDir()
+	envRoot := filepath.Join(stateRoot, "environments")
+	for i, name := range []string{"a", "b", "c"} {
+		if err := os.MkdirAll(filepath.Join(envRoot, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteEnv(filepath.Join(envRoot, name, "env.json"), Env{Name: name, Port: 2375 + i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	port, release, err := ReservePort(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if port != 2378 {
+		t.Fatalf("ReservePort = %d, want 2378 (first port after claimed 2375/2376/2377)", port)
+	}
+}
+
 func TestPortReservationSubprocessHelper(t *testing.T) {
 	if os.Getenv("DCTX_PORT_HELPER") != "hold" {
 		return

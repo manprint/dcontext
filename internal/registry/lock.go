@@ -222,9 +222,16 @@ func uniqueSortedLockNames(names []string) ([]string, error) {
 	return ordered, nil
 }
 
-// ReservePort reserves one loopback port across processes. The socket probe is
-// closed before returning, but the per-port flock remains held until release,
-// covering the create pipeline's handoff from allocation to daemon bind.
+// ReservePort reserves one loopback port across processes AND across
+// registered environments. The socket probe is closed before returning, but
+// the per-port flock remains held until release, covering the create
+// pipeline's handoff from allocation to daemon bind. Ports already recorded
+// in any existing environment's env.json are skipped even when nothing is
+// listening (a stopped environment still owns its port — the env.json record
+// is the persistent claim that outlives the transient create flock). Without
+// this, a second env created while the first is stopped would reuse its port;
+// under host networking the two dind daemons then collide on the same
+// loopback address (the activate-env-switch-fail root cause).
 func ReservePort(stateRoot string) (port int, release func(), err error) {
 	portsRoot := filepath.Join(stateRoot, "ports")
 	if err := os.MkdirAll(portsRoot, 0o700); err != nil {
@@ -233,7 +240,11 @@ func ReservePort(stateRoot string) (port int, release func(), err error) {
 	if err := os.Chmod(portsRoot, 0o700); err != nil {
 		return 0, nil, fmt.Errorf("secure port lock root: %w", err)
 	}
+	claimed := claimedPorts(filepath.Join(stateRoot, "environments"))
 	for candidate := 2375; candidate < 3375; candidate++ {
+		if _, taken := claimed[candidate]; taken {
+			continue // port recorded in an existing env.json (persistent claim)
+		}
 		lock := flock.New(filepath.Join(portsRoot, fmt.Sprintf("%d.lock", candidate)), flock.SetPermissions(0o600))
 		ok, lockErr := lock.TryLock()
 		if lockErr != nil {
@@ -260,4 +271,21 @@ func ReservePort(stateRoot string) (port int, release func(), err error) {
 		return candidate, func() { _ = lock.Unlock() }, nil
 	}
 	return 0, nil, errors.New("no free loopback port in range 2375-3374")
+}
+
+// claimedPorts returns the set of loopback ports recorded in existing
+// environments' env.json files under envRoot. A missing/unreadable root
+// yields an empty set (best-effort: the live probe still applies).
+func claimedPorts(envRoot string) map[int]struct{} {
+	claimed := make(map[int]struct{})
+	entries, err := Scan(envRoot)
+	if err != nil {
+		return claimed
+	}
+	for _, e := range entries {
+		if e.Env != nil && e.Env.Port > 0 {
+			claimed[e.Env.Port] = struct{}{}
+		}
+	}
+	return claimed
 }

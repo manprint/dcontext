@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+
+	"dcontext/internal/registry"
 )
 
 // Activate starts an existing environment when needed, waits for its TLS
@@ -51,6 +53,18 @@ func Activate(ctx context.Context, root, name string, opts RunOptions) error {
 	}
 
 	if !state.Running {
+		// Auto-deactivate any OTHER environment currently running on the
+		// same loopback port (host networking: one dind daemon per port).
+		// This makes activate a true switch (activate odoo19 deactivates
+		// il-secondo) and repairs envs created before registry-aware port
+		// allocation (persistent env.json claim). Without it, the rival
+		// daemon either holds the port (target dockerd fails to bind and
+		// exits) or answers the TLS wait with its own certs — every dind CA
+		// is subject-named "docker:dind CA" but keyed differently, so the
+		// handshake fails with x509 unknown-authority.
+		if err := stopSamePortRivals(ctx, root, name, env.Port, opts); err != nil {
+			return err
+		}
 		if err := opts.Host.StartContainer(ctx, ctxName); err != nil {
 			return fmt.Errorf("start container '%s': %w", ctxName, err)
 		}
@@ -68,5 +82,43 @@ func Activate(ctx context.Context, root, name string, opts RunOptions) error {
 	}
 
 	fmt.Fprintf(opts.Stderr, "environment '%s' activated (context: %s)\n", name, ctxName)
+	return nil
+}
+
+// stopSamePortRivals deactivates every OTHER environment whose env.json
+// records the same loopback port and whose container is currently running.
+// The registry scan is the authoritative port claim (the persistent env.json
+// record, not just the live socket). Rival env.json is committed as stopped
+// so the state matches the container. Errors abort before any target
+// mutation, keeping the pre-mutation guarantee (D-31).
+func stopSamePortRivals(ctx context.Context, root, name string, port int, opts RunOptions) error {
+	if port <= 0 {
+		return nil
+	}
+	entries, err := registry.Scan(root)
+	if err != nil {
+		return fmt.Errorf("scan environments for port %d: %w", port, err)
+	}
+	for _, e := range entries {
+		if e.Err != nil || e.Env == nil || e.Env.Name == name || e.Env.Port != port {
+			continue
+		}
+		rivalCtx := "dcontext-" + e.Env.Name
+		st, err := opts.Host.ContainerState(ctx, rivalCtx)
+		if err != nil {
+			return fmt.Errorf("check container '%s': %w", rivalCtx, err)
+		}
+		if !st.Running {
+			continue
+		}
+		if err := opts.Host.StopContainer(ctx, rivalCtx, 10); err != nil {
+			return fmt.Errorf("stop conflicting environment '%s': %w", e.Env.Name, err)
+		}
+		e.Env.Status = "stopped"
+		if err := opts.State.Write(filepath.Join(root, e.Env.Name, "env.json"), *e.Env); err != nil {
+			return fmt.Errorf("write environment '%s': %w", e.Env.Name, err)
+		}
+		fmt.Fprintf(opts.Stderr, "environment '%s' stopped (port %d released for '%s')\n", e.Env.Name, port, name)
+	}
 	return nil
 }

@@ -25,10 +25,18 @@ type lifecycleHostFake struct {
 	stopTimeout    []int
 	removeDirCalls []string
 	removeCalls    []string
+	// perName overrides ContainerState per container name (multi-env tests);
+	// nil keeps the single-state behavior of single-env tests.
+	perName map[string]dockerops.ContainerState
 }
 
 func (f *lifecycleHostFake) ContainerState(_ context.Context, name string) (dockerops.ContainerState, error) {
 	f.stateCalls = append(f.stateCalls, name)
+	if f.perName != nil {
+		if st, ok := f.perName[name]; ok {
+			return st, f.stateErr
+		}
+	}
 	return f.state, f.stateErr
 }
 
@@ -36,6 +44,12 @@ func (f *lifecycleHostFake) StartContainer(_ context.Context, name string) error
 	f.startCalls = append(f.startCalls, name)
 	if f.startErr == nil {
 		f.state.Running = true
+		if f.perName != nil {
+			if st, ok := f.perName[name]; ok {
+				st.Running = true
+				f.perName[name] = st
+			}
+		}
 	}
 	return f.startErr
 }
@@ -45,6 +59,12 @@ func (f *lifecycleHostFake) StopContainer(_ context.Context, name string, timeou
 	f.stopTimeout = append(f.stopTimeout, timeoutSec)
 	if f.stopErr == nil {
 		f.state.Running = false
+		if f.perName != nil {
+			if st, ok := f.perName[name]; ok {
+				st.Running = false
+				f.perName[name] = st
+			}
+		}
 	}
 	return f.stopErr
 }
@@ -262,5 +282,136 @@ func TestActivateGuardRunsBeforeStateRead(t *testing.T) {
 	}
 	if state.readCount != 0 {
 		t.Fatalf("guard must run before state read, got %d reads", state.readCount)
+	}
+}
+
+// writeEnvFile materializes a real env.json under root (the registry scan in
+// Activate reads real files; the state fake remains the Read/Write seam).
+func writeEnvFile(t *testing.T, root, name string, env registry.Env) {
+	t.Helper()
+	dir := filepath.Join(root, name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.WriteEnv(filepath.Join(dir, "env.json"), env); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestActivateStopsConflictingPortEnv: activating a stopped env whose port is
+// claimed by a RUNNING other env must auto-deactivate the rival first (host
+// networking: one dind daemon per loopback port) — the switch scenario from
+// the activate-env-switch-fail debug session. The rival container is stopped
+// and its env.json persisted as stopped; the target then starts, waits and
+// takes the context.
+func TestActivateStopsConflictingPortEnv(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	demo := registry.Env{Name: "demo", Status: "stopped", Port: 23999}
+	rival := registry.Env{Name: "rival", Status: "running", Port: 23999}
+	writeEnvFile(t, root, "demo", demo)
+	writeEnvFile(t, root, "rival", rival)
+
+	opts, host, ctxOps, state, waiter, stderr := activateOptions(demo)
+	host.perName = map[string]dockerops.ContainerState{
+		"dcontext-demo":  {Exists: true, Running: false},
+		"dcontext-rival": {Exists: true, Running: true},
+	}
+	ctxOps.current = "dcontext-rival"
+
+	if err := Activate(context.Background(), root, "demo", opts); err != nil {
+		t.Fatalf("Activate failed: %v", err)
+	}
+	if got := strings.Join(host.stopCalls, ","); got != "dcontext-rival" {
+		t.Fatalf("stop calls = %q, want dcontext-rival", got)
+	}
+	if got := strings.Join(host.startCalls, ","); got != "dcontext-demo" {
+		t.Fatalf("start calls = %q, want dcontext-demo", got)
+	}
+	if got := strings.Join(ctxOps.useCalls, ","); got != "dcontext-demo" {
+		t.Fatalf("use calls = %q, want dcontext-demo", got)
+	}
+	if waiter.calls != 1 {
+		t.Fatalf("WaitReady calls = %d, want 1", waiter.calls)
+	}
+	var rivalWrite *registry.Env
+	for i := range state.writes {
+		if state.writes[i].Name == "rival" {
+			rivalWrite = &state.writes[i]
+		}
+	}
+	if rivalWrite == nil || rivalWrite.Status != "stopped" {
+		t.Fatalf("rival env not persisted stopped: %+v", state.writes)
+	}
+	if !strings.Contains(stderr.String(), "rival") || !strings.Contains(stderr.String(), "stopped") {
+		t.Fatalf("missing rival stop message: %q", stderr.String())
+	}
+}
+
+// TestActivateLeavesDifferentPortEnvRunning: an env running on a DIFFERENT
+// port is never touched by activate (concurrent environments remain possible
+// — the auto-deactivate is strictly port-conflict-driven).
+func TestActivateLeavesDifferentPortEnvRunning(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	demo := registry.Env{Name: "demo", Status: "stopped", Port: 23999}
+	other := registry.Env{Name: "other", Status: "running", Port: 24000}
+	writeEnvFile(t, root, "demo", demo)
+	writeEnvFile(t, root, "other", other)
+
+	opts, host, ctxOps, state, waiter, _ := activateOptions(demo)
+	host.perName = map[string]dockerops.ContainerState{
+		"dcontext-demo":  {Exists: true, Running: false},
+		"dcontext-other": {Exists: true, Running: true},
+	}
+
+	if err := Activate(context.Background(), root, "demo", opts); err != nil {
+		t.Fatalf("Activate failed: %v", err)
+	}
+	if len(host.stopCalls) != 0 {
+		t.Fatalf("different-port env was stopped: %v", host.stopCalls)
+	}
+	if got := strings.Join(host.startCalls, ","); got != "dcontext-demo" {
+		t.Fatalf("start calls = %q, want dcontext-demo", got)
+	}
+	if got := strings.Join(ctxOps.useCalls, ","); got != "dcontext-demo" {
+		t.Fatalf("use calls = %q, want dcontext-demo", got)
+	}
+	if waiter.calls != 1 {
+		t.Fatalf("WaitReady calls = %d, want 1", waiter.calls)
+	}
+	for _, w := range state.writes {
+		if w.Name == "other" {
+			t.Fatalf("different-port env state was written: %+v", w)
+		}
+	}
+}
+
+// TestActivateStopConflictFailurePreservesTargetState: a rival stop failure
+// aborts before the target container is started or the context is used.
+func TestActivateStopConflictFailurePreservesTargetState(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	demo := registry.Env{Name: "demo", Status: "stopped", Port: 23999}
+	rival := registry.Env{Name: "rival", Status: "running", Port: 23999}
+	writeEnvFile(t, root, "demo", demo)
+	writeEnvFile(t, root, "rival", rival)
+
+	opts, host, ctxOps, state, waiter, _ := activateOptions(demo)
+	host.perName = map[string]dockerops.ContainerState{
+		"dcontext-demo":  {Exists: true, Running: false},
+		"dcontext-rival": {Exists: true, Running: true},
+	}
+	host.stopErr = errors.New("stop failed")
+
+	err := Activate(context.Background(), root, "demo", opts)
+	if err == nil || !strings.Contains(err.Error(), "stop conflicting environment") {
+		t.Fatalf("expected rival-stop error, got %v", err)
+	}
+	if len(host.startCalls) != 0 || waiter.calls != 0 || len(ctxOps.useCalls) != 0 {
+		t.Fatalf("rival-stop failure mutated target: starts=%v waits=%d uses=%v", host.startCalls, waiter.calls, ctxOps.useCalls)
+	}
+	if state.env.Status != "stopped" || len(state.writes) != 0 {
+		t.Fatalf("env state changed on failed activate: %+v writes=%d", state.env, len(state.writes))
 	}
 }
