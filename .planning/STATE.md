@@ -5,7 +5,7 @@ milestone_name: milestone
 current_phase: 07
 current_phase_name: dockerized-rclone-uat
 status: executing
-stopped_at: "Halted 07-03: disposable clean host precondition unmet"
+stopped_at: "07-03 deferred: temporary TST-04 override; disposable clean host precondition unmet"
 last_updated: "2026-08-14T18:59:53.056Z"
 progress:
   total_phases: 3
@@ -26,7 +26,7 @@ progress:
 
 **Phase:** 07 (dockerized-rclone-uat) — EXECUTING
 **Plan:** 1 of 3
-**Status:** Executing Phase 07
+**Status:** Executing Phase 07; TST-04 temporarily deferred and unverified
 **Progress:** ░░░░░░░░░░ [██████████] 100%
 
 ## Milestone Progress
@@ -67,12 +67,13 @@ progress:
 
 - `make test-all` blocked by pre-existing listener on 127.0.0.1:2375 (`internal/create/TestAllocatePortAscending`).
 - 07-03 halted: CLEAN_HOST, REPO_DIR, and REMOTE_EVIDENCE_DIR not configured; disposable clean host unavailable. No SSH, tests, cleanup, Docker mutation, or original-host inspection performed.
+- Temporary documentation override permits workflow continuation only; TST-04 remains failed/blocked and unverified. Future recheck requires CLEAN_HOST, REPO_DIR, and REMOTE_EVIDENCE_DIR, then `make test-e2e` and `make test-all` on disposable clean host with evidence. Do not clean current host or delete unrelated resources.
 
 ## Session Continuity
 
 **Last session:** 2026-08-14T18:59:53.049Z
-**Stopped at:** Halted 07-03: disposable clean host precondition unmet
+**Stopped at:** 07-03 deferred: temporary TST-04 override; disposable clean host precondition unmet
 **Resume file:** .planning/phases/07-dockerized-rclone-uat/07-03-PLAN.md
 
 **Last action:** Created roadmap for v1.1 milestone
-**Next step:** Clear port 2375, rerun `make test-all`, then verify Phase 6.
+**Next step:** Workflow may continue with TST-04 pending; later configure CLEAN_HOST, REPO_DIR, and REMOTE_EVIDENCE_DIR, run `make test-e2e` and `make test-all`, then re-verify. Do not clean current host.

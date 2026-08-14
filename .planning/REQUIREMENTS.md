@@ -59,13 +59,15 @@ Which phases cover which requirements. Updated during roadmap creation.
 | TST-01 | Phase 7 | Pending |
 | TST-02 | Phase 7 | Pending |
 | TST-03 | Phase 7 | Pending |
-| TST-04 | Phase 7 | Pending |
+| TST-04 | Phase 7 | Pending — temporarily deferred; requires disposable clean-host `make test-e2e` and `make test-all` evidence |
 
 **Coverage:**
 
 - v1 requirements: 11 total
 - Mapped to phases: 11
 - Unmapped: 0 ✓
+
+**TST-04 defer note:** Temporary documentation override only; requirement remains pending/unverified. Future closure requires configuring `CLEAN_HOST`, `REPO_DIR`, and `REMOTE_EVIDENCE_DIR`, running `make test-e2e` and `make test-all` on the disposable clean host, and attaching clean-host cleanup evidence plus original-host preservation proof. Do not perform cleanup against current host.
 
 ---
 *Requirements defined: 2026-08-14*
