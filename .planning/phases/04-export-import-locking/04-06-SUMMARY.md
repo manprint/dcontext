@@ -17,7 +17,7 @@ provides:
 affects: [phase-04-verification, LIFE-01, STATE-02]
 
 actuals:
-  tokens: 6832
+  tokens: 197
   tasks: 2
   commits: 15
 
