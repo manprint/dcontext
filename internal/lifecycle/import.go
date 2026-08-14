@@ -316,11 +316,22 @@ func forceImport(ctx context.Context, root, name, staged string, newEnv registry
 	envDir := filepath.Join(root, name)
 	ctxName := "dcontext-" + name
 	ctxOps := opts.Ctx.(ImportContext)
+	oldEnv := registry.Env{}
+	if pathExists(filepath.Join(envDir, "env.json")) {
+		var readErr error
+		oldEnv, readErr = opts.State.Read(filepath.Join(envDir, "env.json"))
+		if readErr != nil {
+			return fmt.Errorf("journal old state: %w", readErr)
+		}
+	}
 	current, err := opts.Ctx.Current()
 	if err != nil {
 		return fmt.Errorf("read current context: %w", err)
 	}
-	previous := newEnv.PreviousContext
+	previous := oldEnv.PreviousContext
+	if previous == "" {
+		previous = newEnv.PreviousContext
+	}
 	if previous == "" {
 		previous = "default"
 	}
@@ -349,13 +360,6 @@ func forceImport(ctx context.Context, root, name, staged string, newEnv registry
 	backup := envDir + ".import-backup"
 	if pathExists(backup) {
 		return restoreCurrent(fmt.Errorf("import backup already exists: %s", backup))
-	}
-	oldEnv := registry.Env{}
-	if pathExists(filepath.Join(envDir, "env.json")) {
-		oldEnv, err = opts.State.Read(filepath.Join(envDir, "env.json"))
-		if err != nil {
-			return restoreCurrent(fmt.Errorf("journal old state: %w", err))
-		}
 	}
 	oldStopped, oldCtxRemoved, swapped := false, false, false
 	ownedCtx, ownedContainer := false, ""
