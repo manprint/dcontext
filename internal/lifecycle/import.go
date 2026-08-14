@@ -229,7 +229,7 @@ func Import(ctx context.Context, root string, source *ImportSource, force bool, 
 	}
 
 	if !force {
-		err := normalImport(ctx, root, name, stagedEnv, source.Inspection.Env, opts, &stageKept)
+		err := normalImport(ctx, root, name, stagedEnv, source.Inspection.Env, image, imageOwned, opts, &stageKept)
 		if err != nil {
 			return err
 		}
@@ -243,7 +243,7 @@ func Import(ctx context.Context, root string, source *ImportSource, force bool, 
 			return fmt.Errorf("journal old container '%s': %w", name, err)
 		}
 	}
-	err = forceImport(ctx, root, name, stagedEnv, source.Inspection.Env, oldSnapshot, ctxExists, opts, &stageKept)
+	err = forceImport(ctx, root, name, stagedEnv, source.Inspection.Env, oldSnapshot, ctxExists, image, imageOwned, opts, &stageKept)
 	if err != nil {
 		return err
 	}
@@ -271,7 +271,7 @@ func reinspectSource(source *ImportSource) error {
 	return err
 }
 
-func normalImport(ctx context.Context, root, name, staged string, env registry.Env, opts RunOptions, stageKept *bool) error {
+func normalImport(ctx context.Context, root, name, staged string, env registry.Env, image dockerops.ImageState, imageOwned bool, opts RunOptions, stageKept *bool) error {
 	envDir := filepath.Join(root, name)
 	ctxName := "dcontext-" + name
 	ctxOps := opts.Ctx.(ImportContext)
@@ -292,6 +292,11 @@ func normalImport(ctx context.Context, root, name, staged string, env registry.E
 		if ownedCtx {
 			if err := ctxOps.Remove(ctx, ctxName); err != nil {
 				rollbackErrs = append(rollbackErrs, "rollback remove context: "+err.Error())
+			}
+		}
+		if imageOwned && image.ID != "" {
+			if err := opts.Host.(ImageHost).RemoveImage(ctx, image.ID); err != nil {
+				rollbackErrs = append(rollbackErrs, "rollback remove pulled image: "+err.Error())
 			}
 		}
 		if err := cleanupImportDir(ctx, opts, envDir); err != nil {
@@ -326,7 +331,7 @@ func normalImport(ctx context.Context, root, name, staged string, env registry.E
 	return nil
 }
 
-func forceImport(ctx context.Context, root, name, staged string, newEnv registry.Env, oldState dockerops.ContainerSnapshot, oldContext bool, opts RunOptions, stageKept *bool) error {
+func forceImport(ctx context.Context, root, name, staged string, newEnv registry.Env, oldState dockerops.ContainerSnapshot, oldContext bool, image dockerops.ImageState, imageOwned bool, opts RunOptions, stageKept *bool) error {
 	envDir := filepath.Join(root, name)
 	ctxName := "dcontext-" + name
 	ctxOps := opts.Ctx.(ImportContext)
@@ -390,6 +395,11 @@ func forceImport(ctx context.Context, root, name, staged string, newEnv registry
 		if ownedCtx {
 			if e := ctxOps.Remove(ctx, ctxName); e != nil {
 				errs = append(errs, "rollback remove new context: "+e.Error())
+			}
+		}
+		if imageOwned && image.ID != "" {
+			if e := opts.Host.(ImageHost).RemoveImage(ctx, image.ID); e != nil {
+				errs = append(errs, "rollback remove pulled image: "+e.Error())
 			}
 		}
 		if swapped {
