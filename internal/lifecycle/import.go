@@ -382,6 +382,7 @@ func normalImport(ctx context.Context, root, name, staged string, env registry.E
 		return rollback(fmt.Errorf("wait readiness: %w", err))
 	}
 	env.Status = "running"
+	env.Name = name
 	if err := opts.State.Write(filepath.Join(envDir, "env.json"), env); err != nil {
 		return rollback(fmt.Errorf("write state: %w", err))
 	}
