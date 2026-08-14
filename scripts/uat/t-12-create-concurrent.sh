@@ -44,6 +44,8 @@ for log in "${OUT1}" "${ERR1}" "${OUT2}" "${ERR2}"; do
   assert_not_contains "${content}" "address already in use" "${ID} port-bind diagnostic"
   assert_not_contains "${content}" "EADDRINUSE" "${ID} port-bind diagnostic"
   assert_not_contains "${content}" "no free loopback port" "${ID} port exhaustion diagnostic"
+  assert_not_contains "${content}" "env not ready after" "${ID} readiness diagnostic"
+  assert_not_contains "${content}" "Cannot connect to the Docker daemon" "${ID} readiness diagnostic"
   assert_not_contains "${content}" "readiness" "${ID} readiness diagnostic"
   assert_not_contains "${content}" "wait-ready" "${ID} wait-ready diagnostic"
   assert_not_contains "${content}" "x509:" "${ID} TLS readiness diagnostic"
