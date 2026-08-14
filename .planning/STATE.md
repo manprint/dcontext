@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: Core dind Environments
-current_phase: 04
+current_phase: 02
+current_phase_name: Create & Version Pairing
 status: completed
 stopped_at: Completed 02-03-PLAN.md
-last_updated: "2026-08-14T07:03:45.021Z"
+last_updated: "2026-08-14T07:06:35.984Z"
 last_activity: 2026-08-14
-last_activity_desc: Phase 04 complete
+last_activity_desc: Phase 02 Plan 03 complete — INT-01 closed
 progress:
   total_phases: 4
   completed_phases: 3
   total_plans: 15
   completed_plans: 13
-current_phase_name: Export, Import & Locking
 ---
 
 # Project State
@@ -23,14 +23,14 @@ current_phase_name: Export, Import & Locking
 See: .planning/PROJECT.md (updated 2026-08-13)
 
 **Core value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
-**Current focus:** Phase 03 — activate-deactivate-remove
+**Current focus:** Phase 02 — create-version-pairing
 
 ## Current Position
 
-Phase: 04
-Plan: Not started
-Status: All phases complete
-Last activity: 2026-08-14 — Phase 04 complete
+Phase: 02 — Create & Version Pairing
+Plan: 3 of 3
+Status: Phase complete — INT-01 closed
+Last activity: 2026-08-14 — Plan 02-03 complete
 
 Progress: [█████████░] 87%
 
@@ -38,7 +38,7 @@ Progress: [█████████░] 87%
 
 **Velocity:**
 
-- Total plans completed: 8
+- Total plans completed: 9
 - Average duration: —
 - Total execution time: —
 
@@ -46,6 +46,7 @@ Progress: [█████████░] 87%
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
+| 02 | 3 | - | - |
 | 03 | 3 | - | - |
 | 04 | 5 | - | - |
 
@@ -81,7 +82,7 @@ Recent decisions affecting current work:
 - [Roadmap]: LIFE-08 ancorata a Phase 2 (validazione nomi osservabile solo via create)
 - [Phase 2]: Phase 2: create decisions D-20..D-35 (port scan 2375+, dind auto-TLS, wait-ready 500ms/60s, teardown parziale, nomi regex+63+no-dcontext-)
 - [Phase ?]: Phase 2 plans approved
-- [Phase ?]: Phase 2 complete; CR-01 deferred to 999.x fresh-host test (daemon auto-pull confirmed architecture)
+- [Phase 2]: Phase 2 complete; INT-01/CR-01 closed by pull-before-bootstrap gap closure with injected cold-host evidence
 - [Phase ?]: Phase 3 plan 1: guard Docker context mutations against all four override variables without leaking values
 - [Phase ?]: Phase 3 plan 1: use pinned host SDK for container lifecycle and re-exec plus config read-back for context changes
 - [Phase ?]: Remove stops and removes environment containers before helper cleanup and context teardown.
@@ -124,6 +125,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-14T07:03:13.054Z
+Last session: 2026-08-14T07:06:35.978Z
 Stopped at: Completed 02-03-PLAN.md
 Resume file: None
