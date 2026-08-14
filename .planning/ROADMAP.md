@@ -1,73 +1,17 @@
 # Roadmap: dcontext
 
-**Milestone:** v1.1 Import/Export Streaming
-**Phases:** 3
-**Granularity:** coarse
-**Coverage:** 11/11 requirements mapped
+## Milestones
 
----
+- ✅ **v1.0 Core dind Environments** — Phases 1-4 (shipped 2026-08-14)
+- ✅ **v1.1 Import/Export Streaming** — Phases 5-7 (shipped 2026-08-15)
 
-## Phases
+## Archived Details
 
-- [x] **Phase 5: Import Streaming** - Name override and stdin import for pipe composition (completed 2026-08-14)
-  - [x] 05-01-PLAN.md — SpoolFromReader + cobra stdin/--name wiring + unit tests
-- [x] **Phase 6: Stdout Export** - Export to stdout with stderr-only diagnostics (completed 2026-08-15)
+- [v1.0 roadmap](milestones/v1.0-ROADMAP.md)
+- [v1.1 roadmap](milestones/v1.1-ROADMAP.md)
+- [v1.1 phase artifacts](milestones/v1.1-phases/)
 
----
+## Backlog
 
-## Phase Details
-
-### Phase 5: Import Streaming
-
-**Goal:** User can rename environments on import and pipe archives from stdin
-**Depends on:** Phase 4 (v1.0)
-**Requirements:** IMP-01, IMP-02, IMP-03, IMP-04
-**Success Criteria** (what must be TRUE):
-
-  1. User can import with `--name <newname>` to rename environment during import
-  2. User can import from stdin via pipe (e.g., `rclone cat backup.tar.zst | docker dcontext import`)
-  3. Import from stdin buffers to temp file for archive validation (non-seekable reader support)
-  4. Import detects TTY on stdin and warns user instead of hanging
-
-**Plans:** 1/1 plans complete
-Plans:
-
-- [x] 05-01-PLAN.md — SpoolFromReader + stdin detection + --name override + unit tests
-
-### Phase 6: Stdout Export
-
-**Goal:** User can export environment archive to stdout for piping to remote storage
-**Depends on:** Phase 5
-**Requirements:** EXP-01, EXP-02, EXP-03
-**Success Criteria** (what must be TRUE):
-
-  1. User can export to stdout with `--stdout` flag and pipe to rclone rcat
-  2. All status and progress messages go to stderr only when `--stdout` active
-  3. Export handles SIGPIPE gracefully (exit 0 on broken pipe)
-
-**Plans:** 2/2 plans executed
-
-- [x] 06-01-PLAN.md — Explicit stdout export path and SIGPIPE handling
-- [x] 06-02-PLAN.md — Command, stream separation, and broken-pipe regression tests
-
-## Progress
-
-| Phase | Plans Complete | Status | Completed |
-|-------|----------------|--------|-----------|
-| 5. Import Streaming | 1/1 | Complete    | 2026-08-14 |
-| 6. Stdout Export | 2/2 | Complete    | 2026-08-15 |
-
-### Phase 7: dockerized rclone stdin/stdout UAT
-
-**Goal:** Validate stdin/stdout streaming through dockerized rclone with isolated local remote.
-**Requirements**: TST-01, TST-02, TST-03, TST-04
-**Depends on:** Phase 6
-**Plans:** 1/1 plans complete
-
-Plans:
-
-- [x] 07-01-PLAN.md — dockerized rclone export/import UAT scripts and runner
-
----
-
-*Generated: 2026-08-14*
+- Define next release scope with `/gsd-new-milestone`.
+- Review deferred cleanup and unused seam debt before expanding feature surface.

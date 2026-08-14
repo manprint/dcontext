@@ -1,5 +1,17 @@
 # Milestones
 
+## v1.1 Import/Export Streaming (Shipped: 2026-08-15)
+
+**Phases completed:** 3 phases, 4 plans, 3 tasks
+
+**Key accomplishments:**
+
+- Stdin import via io.Reader spooling with --name override and TTY detection for pipe composition
+- Explicit `--stdout` export now streams archive bytes directly while preserving atomic file export and stderr-only diagnostics.
+- Regression suite locks explicit stdout metadata, byte-pure archive routing, stderr diagnostics, no-file behavior, and selective broken-pipe success.
+
+---
+
 ## v1.0 Core dind Environments (Shipped: 2026-08-14)
 
 **Phases completed:** 4 phases, 15 plans, 31 tasks

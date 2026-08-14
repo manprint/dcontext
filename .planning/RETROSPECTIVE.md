@@ -1,45 +1,33 @@
-# Project Retrospective
+# Retrospective
 
-## Milestone: v1.0 — Core dind Environments
+## Milestone: v1.1 — Import/Export Streaming
 
-**Shipped:** 2026-08-14
-**Phases:** 4 | **Plans:** 15 | **Tasks:** 31
+**Shipped:** 2026-08-15
+**Phases:** 3 | **Plans:** 4
 
 ### What Was Built
 
-- Installable Docker CLI plugin with atomic registry and live-reconciled list.
-- Version-paired, TLS-secured persistent dind create flow with observed-resource rollback.
-- Reliable activate/deactivate/remove lifecycle with env-var guards and broken-state recovery.
-- Streaming PAX/zstd export/import with xattr/ACL safety, atomic replacement, rollback, and locking.
-- Strict automated UAT t-01..t-26 with host/work cleanup.
+- Stdin import with name override and TTY detection.
+- Stdout export with stderr-only diagnostics and SIGPIPE handling.
+- Dockerized rclone streaming regression coverage.
 
 ### What Worked
 
-- Consumer-side interfaces enabled deterministic failure injection and daemon-free unit tests.
-- Gap closure plans caught cross-phase defects that isolated phase verification missed.
-- Strict result matrices and ownership-scoped cleanup prevented stale Docker fixtures from being certified.
+- Focused streaming slices with automated regression tests.
+- Full verification gate passed.
 
 ### What Was Inefficient
 
-- Phase completion metadata and verification freshness drifted across late gap closures.
-- Docker runtime ordering made serialized mount assertions flaky until semantic comparison was added.
-- Independent create concurrency exposed hidden reliance on whole-pipeline global locking.
+- Clean-host UAT evidence remained environment-blocked.
 
 ### Patterns Established
 
-- Guard → validate → lock → pinned host/context mutation.
-- Write-ahead state plus ownership-aware rollback.
-- Immutable archive inspection before staged extraction and atomic swap.
-- Global short reservation, per-environment fail-fast locks, durable per-port locks.
+- Archive bytes and diagnostics use separate channels.
 
 ### Key Lessons
 
-- Cross-phase integration audit must run after every late gap closure.
-- Docker collection output is not ordered API data; compare semantic records.
-- Cold-host image availability must be tested through injected image-absent seams, not cached-host happy paths.
+- Keep clean-host evidence separate from local verification.
 
-### Technical Debt
+## Cross-Milestone Trends
 
-- Normalize legacy SUMMARY requirement metadata.
-- Remove or consume unused seams (`HostVersion`, `RunOptions.Archive.Inspect`).
-- Decide whether to close optional physical cold-host confirmation and formatting housekeeping.
+- Automated verification remains primary release gate.

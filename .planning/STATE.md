@@ -2,16 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.1
 milestone_name: milestone
-current_phase: 07
-current_phase_name: dockerized-rclone-stdin-stdout-uat
-status: complete
-stopped_at: Phase 6 verification repaired and full test gate passed
-last_updated: "2026-08-15T02:00:00.000Z"
+status: Awaiting next milestone
+stopped_at: Completed 07-01-PLAN.md
+last_updated: "2026-08-14T23:48:15.575Z"
+last_activity: 2026-08-15
+last_activity_desc: Milestone v1.1 completed and archived
 progress:
   total_phases: 3
   completed_phases: 3
   total_plans: 4
   completed_plans: 4
+current_phase: 07
+current_phase_name: dockerized-rclone-stdin-stdout-uat
 ---
 
 Total Phases: 3
@@ -27,10 +29,10 @@ Total Phases: 3
 
 ## Current Position
 
-**Phase:** 07 (dockerized-rclone-stdin-stdout-uat) — COMPLETE
-**Plan:** 1 of 1
-**Status:** Phase complete — ready for verification
-**Progress:** ██████████ [██████████] 100%
+Phase: Milestone v1.1 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-08-15 — Milestone v1.1 completed and archived
 
 ## Milestone Progress
 
@@ -86,3 +88,17 @@ Total Phases: 3
 
 **Last action:** Phase 6 canonical verification repaired; full `make test-all` passed
 **Next step:** Run `/gsd-verify-work` or complete milestone workflow
+
+## Operator Next Steps
+
+- Start the next milestone with /gsd-new-milestone
+
+## Deferred Items
+
+Items acknowledged and deferred at milestone close on 2026-08-15:
+
+| Category | Item | Status |
+|----------|------|--------|
+| debug | create-concurrent-regression | diagnosed |
+| debug | t25-mount-order-cleanup | diagnosed |
+| verification | TST-04 clean-host evidence | accepted gap; environment-blocked |

@@ -19,10 +19,7 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 
 ### Active
 
-- [ ] IMP-01: Import environment with custom name via `--name` flag
-- [ ] IMP-02: Import environment from stdin (pipe from rclone cat)
-- [ ] IMP-03: Export environment to stdout (pipe to rclone rcat)
-- [ ] IMP-04: UAT with dockerized rclone and temporary local remote
+- (None)
 
 ### Out of Scope
 
@@ -31,7 +28,7 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - Cluster multi-host / orchestrazione remota
 - Web UI o interfaccia grafica
 
-## Current Milestone: v1.1 Import/Export Streaming
+## Current Milestone: v1.1 Import/Export Streaming (shipped 2026-08-15)
 
 **Goal:** Enable piping import/export through stdin/stdout for remote storage workflows (rclone).
 
@@ -81,9 +78,9 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - **Vincolo hard:** nessun deliverable con `human_judgment: true` o `verification` vuota se esiste un modo per automatizzarlo. In caso contrario, motivazione obbligatoria.
 - **Nuovi comportamenti:** ogni nuova feature richiede il suo scenario `t-*.sh` (o unit test) PRIMA della chiusura del plan.
 
-## Current State: v1.0 Core dind Environments shipped 2026-08-14
+## Current State: v1.1 Import/Export Streaming shipped 2026-08-15
 
-**Result:** 18/18 requirements satisfied; 4 phases, 15 plans, 31 tasks; fresh `make test-all` and strict t-01..t-26 pass with host/work cleanup.
+**Result:** 11/11 v1.1 requirements mapped; 3 phases, 4 plans, 3 tasks; verification passed. TST-04 clean-host evidence deferred by explicit user acceptance.
 
 **Target features:**
 - create/activate/deactivate/list/remove ambienti dind con persistenza bind mount
@@ -114,4 +111,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-08-14 after v1.1 milestone start*
+*Last updated: 2026-08-15 after v1.1 milestone*
