@@ -5,15 +5,15 @@ milestone_name: Core dind Environments
 current_phase: 4
 current_phase_name: Export, Import & Locking
 status: executing
-stopped_at: Completed 04-02-PLAN.md
-last_updated: "2026-08-13T23:52:31.952Z"
+stopped_at: Completed 04-03-PLAN.md
+last_updated: "2026-08-14T00:47:33.934Z"
 last_activity: 2026-08-13
 last_activity_desc: Phase 1 plans creati (01-01 tracer contract+registry, 01-02 list reconcile live)
 progress:
   total_phases: 4
   completed_phases: 3
   total_plans: 11
-  completed_plans: 9
+  completed_plans: 10
 ---
 
 # Project State
@@ -28,11 +28,11 @@ See: .planning/PROJECT.md (updated 2026-08-13)
 ## Current Position
 
 Phase: 4 — Export, Import & Locking
-Plan: 3 of 4
+Plan: 4 of 4
 Status: Ready to execute
 Last activity: 2026-08-13 — Phase 03 complete, transitioned to Phase 4
 
-Progress: [████████░░] 82%
+Progress: [█████████░] 91%
 
 ## Performance Metrics
 
@@ -63,6 +63,7 @@ Progress: [████████░░] 82%
 | Phase 03 P03 | 8 min | 3 tasks | 8 files |
 | Phase 04 P01 | 27 min | 3 tasks | 8 files |
 | Phase 04 P02 | session | 2 tasks | 9 files |
+| Phase 04 P03 | 95 min | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -89,6 +90,9 @@ Recent decisions affecting current work:
 - [Phase ?]: Phase 04-01 Task 3: user approved github.com/klauspost/compress v1.19.2 provenance; dependency installation remains deferred to Plan 04-02.
 - [Phase ?]: Plan 04-02 uses streaming PAX/zstd with complete inspection before staged extraction.
 - [Phase ?]: Required Linux xattr/ACL metadata failures are fatal; helper stdout/stderr stay separated with observed-ID cleanup.
+- [Phase ?]: Phase 04-03: export validates stopped/non-current state and source identity before durable temp/fsync/rename commit.
+- [Phase ?]: Phase 04-03: import uses immutable descriptor spool, image digest preflight, and ownership-aware normal/force rollback.
+- [Phase ?]: Phase 04-03: force import switches away from current target context before old teardown and restores it on rollback.
 
 ### Pending Todos
 
@@ -110,6 +114,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-13T23:52:31.945Z
-Stopped at: Completed 04-02-PLAN.md
+Last session: 2026-08-14T00:47:33.926Z
+Stopped at: Completed 04-03-PLAN.md
 Resume file: None

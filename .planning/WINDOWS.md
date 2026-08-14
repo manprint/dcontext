@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 2
+open_count: 5
 waived_count: 0
 fixed_count: 0
-total_count: 2
-last_updated: 2026-08-13T23:30:31.381Z
+total_count: 5
+last_updated: 2026-08-14T00:47:33.327Z
 ---
 
 # Broken Windows Ledger
@@ -17,6 +17,9 @@ last_updated: 2026-08-13T23:30:31.381Z
 |----|-------|------|------|------|-------------|--------|--------|-------------|-------------|
 | 1 | 04 | deviation | internal/registry/lock.go | 1 | Harden existing lock file permissions to 0600 | open |  | 2026-08-13T23:30:31.305Z |  |
 | 2 | 04 | deviation | cmd/dcontext/mutation_lock_test.go | 1 | Correct unsupported flags in command guard test | open |  | 2026-08-13T23:30:31.381Z |  |
+| 3 | 04 | deviation | internal/lifecycle/import.go | 1 | Added lifecycle archive/image/container seams required for validated import and rollback | open |  | 2026-08-14T00:47:33.161Z |  |
+| 4 | 04 | deviation | internal/lifecycle/import.go | 1 | Expanded force journal for current-context restoration and ownership-aware rollback | open |  | 2026-08-14T00:47:33.248Z |  |
+| 5 | 04 | deviation | cmd/dcontext/import.go | 1 | Added post-lock archive pathname identity recheck before host construction | open |  | 2026-08-14T00:47:33.327Z |  |
 
 ````json
 [
@@ -42,6 +45,42 @@ last_updated: 2026-08-13T23:30:31.381Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-08-13T23:30:31.381Z",
+    "resolved_at": null
+  },
+  {
+    "id": 3,
+    "kind": "deviation",
+    "phase": "04",
+    "file": "internal/lifecycle/import.go",
+    "line": 1,
+    "description": "Added lifecycle archive/image/container seams required for validated import and rollback",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-08-14T00:47:33.161Z",
+    "resolved_at": null
+  },
+  {
+    "id": 4,
+    "kind": "deviation",
+    "phase": "04",
+    "file": "internal/lifecycle/import.go",
+    "line": 1,
+    "description": "Expanded force journal for current-context restoration and ownership-aware rollback",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-08-14T00:47:33.248Z",
+    "resolved_at": null
+  },
+  {
+    "id": 5,
+    "kind": "deviation",
+    "phase": "04",
+    "file": "cmd/dcontext/import.go",
+    "line": 1,
+    "description": "Added post-lock archive pathname identity recheck before host construction",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-08-14T00:47:33.327Z",
     "resolved_at": null
   }
 ]
