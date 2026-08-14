@@ -277,6 +277,9 @@ func TestRunFailPull(t *testing.T) {
 	if got := strings.Join(h.created, ","); got != "" {
 		t.Fatalf("pull failure must precede bootstrap, got %v", h.created)
 	}
+	if got := strings.Join(h.pulled, ","); got != "docker:29.7.2-dind" || strings.Contains(got, "latest") {
+		t.Fatalf("pull failure must use only resolved non-latest reference, got %v", h.pulled)
+	}
 	if env := readEnv(t, filepath.Join(root, "testenv", "env.json")); env.Version != "29.7.2" || env.Digest != testDigest2 {
 		t.Fatalf("write-ahead must retain resolved pairing, got version=%q digest=%q", env.Version, env.Digest)
 	}
