@@ -1,377 +1,483 @@
-# Architecture Research
+# Architecture Research: Stdin/Stdout Streaming Integration
 
-**Domain:** Docker CLI plugin (Go) — isolated docker-in-docker environments managed via native docker contexts
-**Researched:** 2026-08-13
-**Confidence:** HIGH (primary sources: docker/cli source, local context store, official-images manifests)
+**Domain:** Docker CLI plugin — environment export/import streaming
+**Researched:** 2026-08-14
+**Confidence:** HIGH
 
-## Standard Architecture
-
-### System Overview
+## Current System Overview
 
 ```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                        docker CLI (host, 27+)                              │
-│  ┌──────────────────────────────────────────────────────────────────────┐  │
-│  │  resolution: ~/.docker/cli-plugins/docker-dcontext                   │  │
-│  │  invocation: docker dcontext create ...  → executes binary           │  │
-│  │  validation: hidden subcommand `docker-cli-plugin-metadata`          │  │
-│  └──────────────────────────────────┬───────────────────────────────────┘  │
-└─────────────────────────────────────┼──────────────────────────────────────┘
-                                      │ exec (binary)
-┌─────────────────────────────────────┴──────────────────────────────────────┐
-│                          dcontext plugin (Go)                               │
-│  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────────┐   │
-│  │ cmd/ (cobra) │ │ state/       │ │ dockerops/   │ │ contextops/      │   │
-│  │ create       │ │ env registry │ │ moby SDK     │ │ docker context   │   │
-│  │ activate     │ │ env.json     │ │ host client  │ │ create/use/rm    │   │
-│  │ list         │ │ reconcile    │ │ (explicit    │ │ (exec CLI)       │   │
-│  │ export/...   │ │ flock locks  │ │  socket)     │ │ env-var guard    │   │
-│  └──────┬───────┘ └──────┬───────┘ └──────┬───────┘ └────────┬─────────┘   │
-├─────────┴─────────────────┴────────────────┴──────────────────┴─────────────┤
-│                          export/ (tar + zstd pipeline)                       │
-│                          (tar CLI w/ xattrs → klauspost/compress zstd)       │
-├──────────────────────────────────────────────────────────────────────────────┤
-│  host daemon        docker context store        ~/.dcontext/                │
-│  unix:///var/run/   ~/.docker/contexts/meta/    environments/<name>/        │
-│  docker.sock        <sha256(name)>/meta.json    ├── data/  (bind mount →    │
-│  (SDK, ops)         ~/.docker/config.json       │   /var/lib/docker)        │
-│                     currentContext (use/verify) ├── env.json                │
-│                                                  └── .lock                  │
-│  dind container `dcontext-<name>`: docker:<v>-dind, --privileged,           │
-│  network host, bind ~/.dcontext/.../data → /var/lib/docker                  │
-└──────────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────┐
+│                        cmd/dcontext (Cobra)                      │
+├─────────────────────────────────────────────────────────────────┤
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────────┐   │
+│  │  export.go   │  │  import.go   │  │  main.go (helper)    │   │
+│  │  file path   │  │  file path   │  │  --archive-helper    │   │
+│  └──────┬───────┘  └──────┬───────┘  └──────────┬───────────┘   │
+├─────────┴─────────────────┴─────────────────────┴───────────────┤
+│                     internal/lifecycle                           │
+├─────────────────────────────────────────────────────────────────┤
+│  ┌──────────────────────┐  ┌──────────────────────────────────┐  │
+│  │ Export()             │  │ SpoolImport() → Import()         │  │
+│  │ file-based output    │  │ seekable-file spool → extract    │  │
+│  └──────────┬───────────┘  └──────────┬───────────────────────┘  │
+├─────────────┴─────────────────────────┴─────────────────────────┤
+│                     internal/archive                             │
+├─────────────────────────────────────────────────────────────────┤
+│  ┌──────────┐  ┌──────────┐  ┌───────────────┐                 │
+│  │ Pack()   │  │ Inspect()│  │ Extract()     │                 │
+│  │ tar.zst  │  │ validate │  │ 2-pass: inspect│                │
+│  └──────────┘  └──────────┘  └───────────────┘                 │
+├─────────────────────────────────────────────────────────────────┤
+│                     internal/dockerops                           │
+├─────────────────────────────────────────────────────────────────┤
+│  ┌──────────────────────────┐  ┌────────────────────────────┐   │
+│  │ PackEnvironment()        │  │ ExtractEnvironment()       │   │
+│  │ helper container → stdout│  │ helper container ← spool   │   │
+│  └──────────────────────────┘  └────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────────┘
 ```
 
-### Component Responsibilities
+## Current Data Flow
 
-| Component | Responsibility | Typical Implementation |
-|-----------|----------------|------------------------|
-| `cmd/` (cobra root) | Command tree `create/activate/deactivate/list/remove/export/import`; wired through `plugin.Run(makeCmd, metadata.Metadata)` | `github.com/docker/cli/cli-plugins/plugin` + `github.com/spf13/cobra` |
-| `state/` | Environment registry: `~/.dcontext/environments/<name>/env.json` (name, created, daemonVersion, dindImage, containerID, status, previousContext); reconciliation of container/context vs metadata; per-env + global `flock` locks | JSON files written via temp-file + atomic rename; `gofrs/flock` or `syscall.Flock` |
-| `dockerops/` | All host-daemon engine ops: `ServerVersion`, `ImagePull`, `ContainerCreate/Start/Stop/Remove/Inspect`, wait-for-ready ping loop | moby SDK `github.com/docker/docker/client` with **explicit** host client (`unix:///var/run/docker.sock`, API-version negotiation) |
-| `contextops/` | Docker context lifecycle: `create dcontext-<name>`, `use`, `rm`; DOCKER_HOST/DOCKER_CONTEXT guard; verify via config.json `currentContext` | `exec` of `docker context ...` (args slice, no shell) |
-| `export/` | Stop-dind → tar (with xattrs) → zstd stream → `tar.zstd`; import inverse + stale-state cleanup | `exec tar --xattrs-include='*' --acls` piped through `klauspost/compress/zstd` |
-| `lock/` | Exclusive per-environment + registry locks; non-blocking with "busy" error | flock on `~/.dcontext/environments/<name>/.lock` and `~/.dcontext/.lock` |
-
-## Recommended Project Structure
+### Export (file-based)
 
 ```
-dcontext/
-├── cmd/
-│   ├── main.go            # plugin.Run(makeCmd, metadata.Metadata{SchemaVersion:"0.1.0", Vendor:...})
-│   ├── root.go            # cobra tree: create/activate/deactivate/list/remove/export/import
-│   ├── create.go
-│   ├── activate.go        # + deactivate
-│   ├── list.go
-│   ├── remove.go
-│   └── export.go          # + import
-├── internal/
-│   ├── state/
-│   │   ├── registry.go    # envs.json index, env.json read/write (atomic), path helpers
-│   │   ├── reconcile.go   # container/context state vs metadata → EnvironmentStatus
-│   │   └── names.go       # env name validation [a-z0-9_-], container/context name derivation
-│   ├── dockerops/
-│   │   ├── client.go      # host client factory (explicit socket, negotiation)
-│   │   ├── version.go     # ServerVersion → dind image tag resolution + fallbacks
-│   │   ├── container.go   # create/start/stop/rm/inspect dind container
-│   │   ├── image.go       # ImagePull with fallback tags
-│   │   └── waitready.go   # ping-until-ready loop w/ timeout
-│   ├── contextops/
-│   │   ├── guard.go       # DOCKER_HOST/DOCKER_CONTEXT/--context detection
-│   │   ├── create.go      # docker context create dcontext-<name> --docker host=tcp://localhost:2375
-│   │   ├── use.go         # docker context use + verify config.json
-│   │   └── remove.go      # docker context rm
-│   ├── export/
-│   │   ├── tar.go         # tar CLI wrapper (xattrs/acls), path-safety validation on extract
-│   │   ├── zstd.go        # klauspost streaming writer/reader
-│   │   └── import.go      # decompress → extract → stale-state cleanup → env.json write
-│   └── lock/
-│       └── lock.go        # flock helper (shared for env + registry)
-├── go.mod                 # require github.com/docker/cli, github.com/docker/docker, klauspost/compress
-└── Makefile               # build → ~/.docker/cli-plugins/docker-dcontext
+User: docker dcontext export <name>
+  ↓
+cmd/export.go: validate → acquire locks → newPinnedHost()
+  ↓
+lifecycle.Export(root, name, outputDir=".", opts):
+  1. Guard (env var check)
+  2. Read env.json, validate (stopped, not current)
+  3. CaptureSourceIdentity (dir stat + env.json hash)
+  4. Revalidate source (post-lock boundary)
+  5. os.MkdirAll(outputDir)
+  6. os.CreateTemp(outputDir, ".name-export-*.tmp")
+  7. Packer.PackEnvironment(ctx, envDir, name, identity, tmp)
+     → docker helper container: pack → stdout → tmp
+  8. tmp.Sync() → tmp.Close()
+  9. os.Rename(tmpName, final)  ← atomic commit
+  10. syncDirectory(outputDir)
+  11. Print: "environment 'X' exported to <path>"
 ```
 
-### Structure Rationale
+### Import (file-based)
 
-- **`internal/` packages are pure Go libs; only `cmd/` touches the plugin SDK.** Keeps the docker-cli dependency surface in one place; unit-testable without invoking the CLI framework.
-- **`state/` owns the only persistent truth dcontext writes** (`~/.dcontext/`). It never writes `~/.docker/contexts/` or `~/.docker/config.json` directly — the context store is owned by the docker CLI (see Anti-Patterns).
-- **`dockerops/` vs `contextops/` split mirrors the two integration channels**: Engine API (SDK) vs CLI-level context store (exec). Do not merge — they have different failure modes, auth models, and test strategies.
-- **`export/` isolated** because it's the only component with heavy I/O + compression; also the only one that must handle untrusted input (imported tar).
+```
+User: docker dcontext import <file>
+  ↓
+cmd/import.go: validate → acquire locks → newPinnedHost()
+  ↓
+lifecycle.SpoolImport(input *os.File):
+  1. input.Stat() — must be Regular file
+  2. input.Seek(0) — must be seekable
+  3. os.CreateTemp → spool
+  4. io.Copy(spool, input) ← entire archive buffered
+  5. spool.Sync()
+  6. archive.Inspect(spool) ← full validation pass
+  7. hashSeekable(spool) ← SHA-256 for integrity
+  8. Return ImportSource{File: spool, Inspection, ArchiveHash, FileID}
 
-## Architectural Patterns
+cmd/import.go (continued):
+  9. acquireMutationLocks(stateRoot, name)
+  10. SourcePathChanged(path, source) ← re-check integrity
+  11. lifecycle.Import(ctx, root, source, force, opts)
 
-### Pattern 1: Write-Ahead Metadata + Reconciliation
+lifecycle.Import():
+  12. Guard (env var check)
+  13. reinspectSource(source) ← re-verify hash + inspection
+  14. validate name, check space
+  15. Check existing container/context
+  16. preflightImage (pull if missing, verify digest)
+  17. os.MkdirTemp → stage directory
+  18. Extracter.ExtractEnvironment(ctx, source.File, extractionStage)
+     → docker helper container: extract ← spool
+  19. normalImport or forceImport:
+      - atomic rename stage → envDir
+      - create docker context
+      - start container, wait ready
+      - write env.json with status="running"
+```
 
-**What:** `env.json` is written with a `status` field (`creating|ready|stopped|corrupt`) *before* each state-changing operation; every command starts by reconciling metadata against reality (container inspect via SDK, context existence via `docker context ls`), repairing or reporting drift.
+## Critical Constraints for Stdin/Stdout Integration
 
-**When to use:** All stateful commands; unavoidable because docker CLI/docker daemon are external actors that can change state behind the plugin (user runs `docker rm`, `docker context rm`, daemon restart).
+### Constraint 1: SpoolImport Requires Seekable Regular File
 
-**Trade-offs:** Slightly more code; in exchange crash-consistent create/remove and self-healing `list`.
-
-**Example:**
+**Current code (lifecycle/import.go:42-89):**
 ```go
-type Environment struct {
-    Name            string `json:"name"`
-    Created         time.Time `json:"created"`
-    DaemonVersion   string `json:"daemon_version"`   // host daemon at create time
-    DindImage       string `json:"dind_image"`       // resolved tag, e.g. docker:27.5.1-dind
-    ContainerID     string `json:"container_id"`
-    Status          string `json:"status"`           // creating|ready|stopped|corrupt
-    PreviousContext string `json:"previous_context"` // for deactivate restore
+func SpoolImport(input *os.File) (*ImportSource, error) {
+    info, err := input.Stat()
+    if !info.Mode().IsRegular() {
+        return nil, errors.New("import archive must be a regular file")
+    }
+    if _, err := input.Seek(0, io.SeekStart); err != nil {
+        return nil, fmt.Errorf("import archive must be seekable: %w", err)
+    }
+    // ... spool to temp, inspect, hash
 }
-
-// reconcile compares env.json with docker inspect + docker context ls,
-// returns a corrected status; called at the start of every command.
-func (r *Registry) Reconcile(ctx context.Context, e *Environment) (Status, error)
 ```
 
-### Pattern 2: Guard → Verify → Activate
+**Impact:** Stdin (pipe) is NOT regular, NOT seekable. Must buffer to temp file first.
 
-**What:** Every context switch is wrapped: (1) refuse when `DOCKER_HOST` / `DOCKER_CONTEXT` / `--context` is set (they override `docker context use` by design — docker/cli #1809, #3765); (2) record previous context from `~/.docker/config.json` `currentContext` before switching; (3) `docker context use dcontext-<name>`; (4) verify `currentContext` actually equals the target (reads config.json back — the same file `docker context use` writes).
+### Constraint 2: Export Writes to Named File via Atomic Rename
 
-**When to use:** `activate`/`deactivate`. Non-negotiable: the whole product premise is "context switch actually works".
-
-**Trade-offs:** One extra file read; protects against the single most common dcontext failure mode.
-
-**Example:**
+**Current code (lifecycle/export.go:71-100):**
 ```go
-if os.Getenv("DOCKER_HOST") != "" || os.Getenv("DOCKER_CONTEXT") != "" {
-    return fmt.Errorf("DOCKER_HOST/DOCKER_CONTEXT override docker context: activate would have no effect (unset them)")
-}
-prev, err := cfgfile.ReadCurrentContext()          // ~/.docker/config.json
-execDocker("context", "use", "dcontext-"+name)
-if got := cfgfile.ReadCurrentContext(); got != "dcontext-"+name {
-    return fmt.Errorf("context switch failed: active context is %q", got)
-}
+final := filepath.Join(outputDir, fmt.Sprintf("%s-%s.tar.zst", name, timestamp))
+tmp, err := os.CreateTemp(outputDir, "."+name+"-export-*.tmp")
+// ... pack to tmp ...
+os.Rename(tmpName, final)  // atomic commit
 ```
 
-### Pattern 3: Explicit Host Client
+**Impact:** Stdout has no filename. Skip rename; write directly to os.Stdout.
 
-**What:** Never use the plugin-framework `dockerCLI.Client()` for host-daemon operations. The framework binds the client to the *current* context — when an environment is active, that client would talk to the dind daemon itself. Build a dedicated client pinned to the host socket.
+### Constraint 3: Archive Identity Validation Checks env.Name == root
 
-**When to use:** Every `dockerops/` call.
-
-**Trade-offs:** Ignores `DOCKER_HOST`-style customization for the host connection — correct for this product: dcontext *manages* host docker, it is not meant to run against remote hosts.
-
-**Example:**
+**Current code (archive/archive.go:855-866):**
 ```go
-func HostClient() (*client.Client, error) {
-    return client.NewClientWithOpts(
-        client.WithHost("unix:///var/run/docker.sock"),
-        client.WithAPIVersionNegotiation(), // client supports 27+ daemons of any version
-    )
+func validateEnv(env registry.Env, root string) error {
+    if env.Name != root {
+        return fmt.Errorf("archive invalid: env.json name %q does not match root %q", env.Name, root)
+    }
 }
 ```
 
-### Pattern 4: Pipeline with Rollback
+**Impact:** `--name` override must not violate this check during Inspect. The override is applied AFTER validation, at the staging directory level.
 
-**What:** `create` is a linear step pipeline (mkdir → pull → container create → start → wait-ready → context create → finalize env.json). Each step records a cleanup action; on failure, run cleanups in reverse and leave env.json `status:corrupt` only if something is unrecoverable.
+### Constraint 4: SourcePathChanged Depends on File Path
 
-**When to use:** `create`, `import`, `remove`.
-
-**Trade-offs:** Rollback code is the subtle part; keep cleanups idempotent (remove-by-name tolerates missing).
-
-### Pattern 5: Global vs Per-Environment Locks
-
-**What:** Registry mutations (`create`, `remove`, `import`) take the global `~/.dcontext/.lock`; per-environment mutations (`activate`, `deactivate`, `export`, `remove <name>`) take `~/.dcontext/environments/<name>/.lock`. `flock` with `LOCK_NB` → clear "environment is busy" error instead of blocking.
-
-**When to use:** All commands; concurrency is the cheap-to-prevent, expensive-to-debug class of bugs here.
-
-**Trade-offs:** Locks are per-machine (flock is local) — fine: dcontext is single-host by design.
-
-## Data Flow
-
-### Create
-
-```
-dcontext create prod
-    ↓
-[state] mkdir ~/.dcontext/environments/prod/{data,}  + write env.json(status=creating) [atomic rename]
-    ↓
-[dockerops] HostClient().ServerVersion() → "27.5.1"  → resolve tag: docker:27.5.1-dind
-    ↓ (fallbacks: 27.5-dind → 27-dind on 404)
-[dockerops] ImagePull(docker:27.5.1-dind)
-    ↓
-[dockerops] ContainerCreate: name=dcontext-prod, image=docker:27.5.1-dind,
-            privileged, network=host, binds={data:/var/lib/docker}
-    ↓
-[dockerops] ContainerStart → wait-ready ping loop (tcp://localhost:2375, timeout)
-    ↓
-[contextops] docker context create dcontext-prod --docker "host=tcp://localhost:2375"
-             --description "dcontext environment prod"
-    ↓
-[state] env.json: containerID, dindImage, status=ready  [atomic rename]
-    ↑ on failure at any step: rollback executed steps (stop/rm container, rm context, rm dir)
+**Current code (lifecycle/import.go:102-126):**
+```go
+func SourcePathChanged(path string, source *ImportSource) (bool, error) {
+    info, err := os.Stat(path)
+    // ... compare fileIdentity, hash
+}
 ```
 
-### Activate / Deactivate
+**Impact:** For stdin, there is no persistent file path. This check must be skipped (stdin is consumed once, no replacement possible).
 
-```
-dcontext activate prod
-    ↓
-[contextops] guard: DOCKER_HOST/DOCKER_CONTEXT set? → error
-    ↓
-[state] env.json.status: stopped? → ContainerStart + wait-ready
-    ↓
-[state] record PreviousContext = ~/.docker/config.json currentContext → env.json
-    ↓
-[contextops] docker context use dcontext-prod → verify config.json
-```
-```
-dcontext deactivate prod
-    ↓
-[contextops] guard → docker context use <PreviousContext|default> → verify
-    ↓
-[dockerops] ContainerStop (resource saving, per Key Decision)
-    ↓
-[state] env.json status=stopped
+### Constraint 5: Extracter.ExtractEnvironment Requires *os.File
+
+**Current code (lifecycle/lifecycle.go:78-80):**
+```go
+type ArchiveExtractor interface {
+    ExtractEnvironment(context.Context, *os.File, string) error
+}
 ```
 
-### Export / Import
+**Impact:** Stdin spool IS a regular file (temp), so this works unchanged.
+
+## Modification Map
+
+### Component: cmd/dcontext/export.go
+
+**Change: Add `--stdout` flag**
 
 ```
-dcontext export prod → prod.tar.zstd
-    ↓ (lock env)
-[dockerops] ContainerStop + wait for exit
-    ↓
-[exec tar] tar -C data -cf - --xattrs-include='*' --acls .      (xattrs required by overlayfs state)
-    ↓ stream
-[zstd] klauspost NewWriter(out, SpeedBetterCompression) → io.Copy → Close
-    ↓
-[state] write to temp file → atomic rename → unlock
-```
-```
-dcontext import prod.tar.zstd
-    ↓ (lock registry; block if name exists without --force)
-[zstd] NewReader(in) → stream
-[exec tar] extract -C environments/prod/data --xattrs-include='*' --acls  (+ path-safety validation)
-    ↓
-[state] cleanup stale containerd state: rm -rf data/containerd data/tmp   (MEDIUM confidence; see Pitfalls)
-    ↓
-[dockerops] create+start container (image tag from env.json or current daemon) → wait-ready
-    ↓
-[contextops] context create → env.json ready
+Current:  export <name>                    → file output
+Target:   export <name> [--stdout]         → stdout output
 ```
 
-### List (reconciliation read path)
+- Add `var toStdout bool` flag
+- When `--stdout`:
+  - Skip output directory logic
+  - Pass `os.Stdout` as writer to lifecycle
+- When normal:
+  - Keep current behavior (temp file + atomic rename)
+
+**New function needed:** `isStdout(flag bool) io.Writer`
+
+### Component: cmd/dcontext/import.go
+
+**Change: Add `--name` flag + stdin detection**
 
 ```
-dcontext list
-    ↓
-[state] read envs.json + each env.json
-    ↓
-[dockerops] inspect container by containerID → running|stopped|missing
-[contextops] docker context ls --format json → context present? current?
-    ↓
-[state] synthesize row: name, status (reconciled), active(*), size (du -sh, cached in env.json), created
-         + flags: orphan container (dcontext-* not in registry), orphan context
+Current:  import <file>                    → file input, name from archive
+Target:   import [<file>] [--name <n>]     → file or stdin, optional name override
 ```
 
-## Scaling Considerations
+- Add `var overrideName string` flag
+- Detect stdin when no positional arg:
+  - `len(args) == 0` → read from `os.Stdin`
+  - `len(args) == 1` → read from `os.Open(args[0])`
+- Stdin detection: check `os.Stdin.Stat()` for `ModeCharDevice` or pipe
+- Pass override name to lifecycle layer
 
-| Scale | Architecture Adjustments |
-|-------|--------------------------|
-| 1–20 environments on one host (target) | As designed: flock is local, daemon serializes engine ops, host network avoids port conflicts |
-| 20–100 environments | `list` size computation becomes the first bottleneck — refresh `size` lazily (on stop/export only), cache in env.json; consider parallel inspect with errgroup |
-| Beyond one host | Out of scope by constraint (no multi-host). flock semantics would need replacement (distributed lock) — do not pre-build |
+**New logic needed:** `openImportSource(args, stdin)` function
 
-### Scaling Priorities
+### Component: internal/lifecycle/import.go
 
-1. **First bottleneck:** `list` computing `du -sh` per env on every call (I/O bound). Fix: cache size in env.json, refresh only on stop/export/import.
-2. **Second bottleneck:** disk space on the host (dind data dirs are full Docker daemon roots). `list` should surface per-env size prominently; export cleans nothing by itself.
+**Change 1: SpoolFromReader for stdin**
 
-## Anti-Patterns
+```
+Current:  SpoolImport(input *os.File) → *ImportSource
+Target:   SpoolFromReader(r io.Reader) → *ImportSource
+```
 
-### Anti-Pattern 1: Ambient `dockerCLI.Client()` for host operations
+- Accept any `io.Reader`
+- Buffer to temp file (same as current spool logic)
+- Skip `info.Mode().IsRegular()` and `Seek(0)` checks
+- Still do: stat temp, inspect, hash
 
-**What people do:** use the client handed to the plugin by `plugin.Run` for container ops.
-**Why it's wrong:** it follows the *current* docker context — when `dcontext-<env>` is active (the product's normal state!), every host op targets the dind daemon. Creates a recursion trap: activating env B while env A is active would create B's container *inside* A.
-**Do this instead:** dedicated client pinned to `unix:///var/run/docker.sock` with API negotiation (Pattern 3).
+**Change 2: SourcePathChanged bypass for stdin**
 
-### Anti-Pattern 2: Writing the docker context store directly
+```
+Current:  SourcePathChanged(path, source) called unconditionally
+Target:   Skip when source is from stdin (no path to re-check)
+```
 
-**What people do:** hand-craft `~/.docker/contexts/meta/<id>/meta.json` and tls dirs to skip `docker context create`.
-**Why it's wrong:** the store layout (sha256-of-name dirs, Metadata/Endpoints schema, tls dirs) is CLI-internal and version-movable; a typo corrupts the user's whole docker config.
-**Do this instead:** always `exec docker context create/use/rm`. The store format is documented in research only for read-side debugging (`docker context ls --format json` is the supported read API).
+- Add `IsStdin bool` field to ImportSource, OR
+- Skip `SourcePathChanged` call when `source.SourcePath == ""`
 
-### Anti-Pattern 3: Shell interpolation of environment names
+**Change 3: OverrideName in Import**
 
-**What people do:** `fmt.Sprintf("docker context create dcontext-%s ...", name)` executed via `sh -c`.
-**Why it's wrong:** env names are user input; `; rm -rf /` in a name becomes host-level RCE. Also names flow into container names, image tags, paths.
-**Do this instead:** validate names against `^[a-z0-9][a-z0-9_-]*$` at entry, then use `exec.Command("docker", "context", "create", ...)` with an args slice (no shell) everywhere.
+```
+Current:  name = source.Inspection.RootName (from archive)
+Target:   name = overrideName || source.Inspection.RootName
+```
 
-### Anti-Pattern 4: docker save/split for export
+- Add `OverrideName` parameter to `Import()` function
+- Apply override AFTER `reinspectSource` validation
+- Override validated by `create.ValidateName()`
+- Used for: envDir path, context name, lock acquisition
 
-**What people do:** `docker save | gzip` or exporting volumes separately.
-**Why it's wrong:** split-state (images vs containers vs volumes) — restore is multi-step and lossy; constraint explicitly rejects it.
-**Do this instead:** stop dind, tar the whole `/var/lib/docker` (bind dir) — single consistent snapshot including images, containers, volumes, build cache.
+### Component: internal/lifecycle/export.go
 
-### Anti-Pattern 5: Activate via environment variables
+**Change: ExportToWriter for stdout**
 
-**What people do:** print `export DOCKER_HOST=...` instructions or eval scripts.
-**Why it's wrong:** a CLI plugin cannot modify the parent shell's environment; and DOCKER_HOST overrides contexts by design. Non-persistent, non-transparent.
-**Do this instead:** native `docker context use` — persistent across shells, transparent to `docker context ls`, undoes with `deactivate`.
+```
+Current:  Export(ctx, root, name, outputDir, opts)
+Target:   ExportToWriter(ctx, root, name, writer io.Writer, opts)
+```
 
-### Anti-Pattern 6: Unbounded wait for dind readiness
+- When `writer != nil` (stdout mode):
+  - Skip outputDir, tmp file, atomic rename
+  - Call `Packer.PackEnvironment(ctx, envDir, name, identity, writer)` directly
+  - Sync writer
+  - Print to stderr: "environment 'X' exported to stdout"
+- When `writer == nil` (file mode):
+  - Keep current behavior
 
-**What people do:** start container, declare success; or wait forever.
-**Why it's wrong:** dockerd takes seconds to boot; a broken environment (bad import, fs error) hangs the command or yields a context that errors later.
-**Do this instead:** ping `tcp://localhost:2375` loop with timeout (≈60s default) and a clear failure message; surface container logs on timeout.
+**Alternatively:** Make `Export()` accept an `io.Writer` instead of `outputDir string`, and let the cmd layer decide stdout vs file.
 
-### Anti-Pattern 7: Importing a tar without path validation
+### Component: internal/lifecycle/lifecycle.go
 
-**What people do:** stream-extract directly into `environments/<name>/data`.
-**Why it's wrong:** a malicious/foreign tar can contain `../` paths or absolute paths → writes outside the environment dir.
-**Do this instead:** validate every tar header (no `..`, no absolute, reject device/special files) before writing; extract with `tar --no-overwrite-dir` semantics into a fresh dir.
+**Change: ImportSource additions**
+
+```go
+type ImportSource struct {
+    File        *os.File
+    Inspection  archive.Inspection
+    ArchiveHash string
+    SourcePath  string    // empty for stdin
+    FileID      FileIdentity
+}
+```
+
+- `SourcePath == ""` indicates stdin source
+- Existing callers check `SourcePath != ""` before `SourcePathChanged`
+
+## New vs Modified Components
+
+| Component | Status | Change |
+|-----------|--------|--------|
+| `cmd/dcontext/export.go` | **MODIFY** | Add `--stdout` flag, wire to lifecycle |
+| `cmd/dcontext/import.go` | **MODIFY** | Add `--name` flag, stdin detection |
+| `internal/lifecycle/export.go` | **MODIFY** | Add writer-based export path |
+| `internal/lifecycle/import.go` | **MODIFY** | Add `SpoolFromReader`, `OverrideName`, stdin bypass |
+| `internal/lifecycle/lifecycle.go` | **MODIFY** | No interface changes needed |
+| `internal/archive/archive.go` | **NO CHANGE** | Pack/Inspect/Extract already accept `io.Reader`/`io.Writer` |
+| `internal/dockerops/archive_helper.go` | **NO CHANGE** | Helper container transport unchanged |
+| `cmd/dcontext/main.go` | **NO CHANGE** | Helper mode unchanged |
 
 ## Integration Points
 
-### External Services
+### Point 1: Stdin → SpoolImport Bridge
 
-| Service | Integration Pattern | Notes |
-|---------|---------------------|-------|
-| Host docker daemon | moby SDK, explicit `unix:///var/run/docker.sock`, `WithAPIVersionNegotiation` | Version-agnostic client (27+); `ServerVersion()` for pairing |
-| Docker CLI (context store) | `exec docker context create/use/rm/ls`, args slice, parse stdout | Context store has no Engine API; CLI is the supported interface |
-| `~/.docker/config.json` | Read `currentContext` (verify after `use`), read `cliPluginsExtraDirs` (not used for writing) | Written only by `docker context use` — dcontext never writes it |
-| Docker Hub | `ImagePull(docker:<v>-dind)` | Tag fallback chain exact → minor → major |
-| Host filesystem | `~/.dcontext/` (env.json, data/, .lock), `~/.docker/cli-plugins/` (install target) | All registry writes atomic (temp + rename) |
+```
+os.Stdin (pipe) → SpoolImport() → ImportSource
+                                      ↓
+                              archive.Inspect(spool)
+                              hashSeekable(spool)
+                                      ↓
+                              Import(ctx, root, source, ...)
+```
 
-### Internal Boundaries
+The bridge is `SpoolFromReader()`. It creates the same `ImportSource` but without the seekable-file precondition.
 
-| Boundary | Communication | Notes |
-|----------|---------------|-------|
-| `cmd/*` ↔ `state/` | direct calls | Commands are thin; validation of names happens in `state/names.go` (single choke point) |
-| `cmd/*` ↔ `dockerops/` | direct calls, context.Context | Timeouts: pull (long), wait-ready (60s) |
-| `cmd/*` ↔ `contextops/` | direct calls | Guard runs first in activate/deactivate/remove |
-| `state/` ↔ `dockerops/`+`contextops/` | via reconcile in `cmd/` | `state/` never calls docker itself — keeps registry testable without a daemon |
-| `export/` ↔ `dockerops/` | stop/start hooks | Export must hold env lock across the whole pipeline |
+### Point 2: Export Writer Selection
 
-## Build Order Recommendation (dependency-driven)
+```
+                    ┌─ --stdout ──→ os.Stdout
+Export() ──→ writer │
+                    └─ normal ────→ tmp file → rename to final
+```
 
-1. **Phase 1 — Plugin skeleton + registry + list.** `plugin.Run` entrypoint, metadata, install target, name validation, env.json read/write, reconcile scaffolding, `list` (containers/contexts via real daemon calls). Proves: entrypoint mechanics, state layout, SDK + exec dual-channel, name safety. Everything else builds on these.
-2. **Phase 2 — create + version pairing.** Version detection, tag fallback chain, pull, container create/start, wait-ready, context create, write-ahead + rollback. Largest phase; depends on Phase 1 registry + dockerops client.
-3. **Phase 3 — activate/deactivate + guard.** DOCKER_HOST/DOCKER_CONTEXT guard, previous-context restore, auto-start on activate, stop on deactivate, config.json verification. Depends on Phase 2 (container lifecycle) + Phase 1 (contextops).
-4. **Phase 4 — remove + orphan handling.** Confirmation/`--force`, rollback-style teardown (container stop/rm, context rm, data dir rm), orphan detection/prune from `list`. Depends on Phases 1–3.
-5. **Phase 5 — export/import + locking.** flock (global + per-env), tar CLI xattr wrapper, zstd streaming, import validation + stale-state cleanup, busy-error UX. Locking helper can land in Phase 1 but full enforcement ships here. Depends on Phase 2 (container lifecycle reuse).
+The writer is passed to `Packer.PackEnvironment()` which already accepts `io.Writer`. No helper changes needed.
 
-## Open Research Flags
+### Point 3: Name Override Application
 
-- **dind TCP security (HIGH relevance):** with `--network host`, the dind daemon listens unauthenticated on `localhost:2375` of the host — root-equivalent access for any local process/user. Document as accepted risk; optional mitigation: `DOCKER_TLS_CERTDIR` + TLS context endpoint (needs cert volume) or `iptables` restriction. Needs decision in planning.
-- **Restore stale-state cleanup (MEDIUM confidence):** community reports of dockerd failing after `/var/lib/docker` restore (containerd state / overlay attrs); mitigation `rm -rf data/containerd data/tmp` pre-first-start needs verification in Phase 5 spike.
-- **`docker context use` output vs config.json:** verification read target is `~/.docker/config.json` `currentContext`; confirm exact precedence vs `DOCKER_CONTEXT` env in Phase 3 spike (guard makes it moot in practice).
+```
+Archive inspection (unchanged)
+  ↓
+Inspection.RootName = "original-name"  (from tar root entry)
+  ↓
+OverrideName = "custom-name"  (from --name flag)
+  ↓
+validateEnv(env, root) ← STILL uses archive root name
+  ↓
+name = OverrideName || Inspection.RootName
+  ↓
+envDir = root + "/" + name
+ctxName = "dcontext-" + name
+```
+
+Override is applied AFTER archive validation, at the directory/context level. The archive's internal env.json keeps its original name — it's the on-disk directory and docker context that get the new name.
+
+### Point 4: SourcePathChanged Bypass
+
+```
+Stdin source:
+  SourcePath = "" → skip SourcePathChanged()
+  (stdin consumed once, no file replacement possible)
+
+File source:
+  SourcePath = "/path/to/archive.tar.zst"
+  → SourcePathChanged(path, source) checks integrity
+```
+
+## Suggested Build Order
+
+### Phase 1: Stdin Import (IMP-02) + Name Override (IMP-01)
+
+**Rationale:** Name override is simpler and provides immediate value. Stdin import depends on SpoolFromReader which is straightforward.
+
+1. Add `SpoolFromReader()` to `internal/lifecycle/import.go`
+2. Add `OverrideName` parameter to `Import()` function
+3. Modify `cmd/dcontext/import.go`:
+   - Add `--name` flag
+   - Stdin detection when `len(args) == 0`
+   - Wire `SpoolFromReader` + `OverrideName`
+4. Add unit tests for SpoolFromReader
+5. Add UAT tests:
+   - `t-27-import-stdin.sh`: pipe archive through cat, verify import
+   - `t-28-import-name-override.sh`: import with --name, verify renamed env
+
+### Phase 2: Stdout Export (IMP-03)
+
+**Rationale:** Export to stdout is simpler than stdin import (no spool needed). But depends on understanding how rclone rcat expects output.
+
+1. Modify `cmd/dcontext/export.go`:
+   - Add `--stdout` flag
+   - When set: pass `os.Stdout` as writer
+2. Modify `internal/lifecycle/export.go`:
+   - Add writer-based export path (skip tmp file + rename)
+   - Add `ExportToWriter()` or modify `Export()` signature
+3. Add unit tests for writer-based export
+4. Add UAT test:
+   - `t-29-export-stdout.sh`: export to stdout, verify tar.zst on fd 1
+
+### Phase 3: UAT with Dockerized rclone (IMP-04)
+
+**Rationale:** Integration test that exercises the full stdin/stdout pipeline with rclone.
+
+1. Add `t-30-rclone-roundtrip.sh`:
+   - Start rclone with temp local remote
+   - Export to stdout → rclone rcat → storage
+   - rclone cat → stdin → import
+   - Verify environment restored correctly
+
+## Key Design Decisions
+
+### Decision 1: Stdin Detection Strategy
+
+**Option A:** Check `os.Stdin.Stat()` for `ModeCharDevice` or `ModeNamedPipe`
+**Option B:** Check `len(args) == 0` (no file arg = stdin)
+**Recommendation:** Option B — simpler, unambiguous. Docker CLI convention is "no arg = stdin".
+
+### Decision 2: Name Override Timing
+
+**Option A:** Override during archive Inspect (modify root name in stream)
+**Option B:** Override after Inspect, at directory/context level
+**Recommendation:** Option B — Inspect validates archive integrity. Override is a rename, not a format change.
+
+### Decision 3: Export Writer Architecture
+
+**Option A:** New `ExportToWriter()` function alongside existing `Export()`
+**Option B:** Modify `Export()` to accept `io.Writer` instead of `outputDir string`
+**Recommendation:** Option B — cleaner interface. The `outputDir` is only used for the atomic rename pattern. When writing to stdout, neither is needed.
+
+**Proposed signature:**
+```go
+func Export(ctx context.Context, root, name string, out io.Writer, opts RunOptions) error
+```
+
+- `out == nil` → file mode (current behavior: tmp + rename to `<name>-<timestamp>.tar.zst`)
+- `out != nil` → writer mode (stream directly, no file creation)
+
+The cmd layer creates the writer:
+- `--stdout` → `os.Stdout`
+- normal → `os.CreateTemp` + deferred rename
+
+## Anti-Patterns to Avoid
+
+### Anti-Pattern 1: Spooling Stdin to Memory
+
+**What not to do:** `io.ReadAll(os.Stdin)` then `bytes.NewReader(all)`
+**Why:** Environments can be 10GB+. Memory exhaustion.
+**Instead:** Always spool to temp file (current pattern is correct).
+
+### Anti-Pattern 2: Skipping Archive Validation for Stdin
+
+**What not to do:** "stdin is trusted, skip Inspect()"
+**Why:** Stdin can come from anywhere. Malformed archives cause extraction failures.
+**Instead:** Same 2-pass validation as file-based import.
+
+### Anti-Pattern 3: Modifying Archive Bytes for Name Override
+
+**What not to do:** Decompress, patch tar headers, recompress
+**Why:** Breaks archive integrity, loses SHA-256 hash match
+**Instead:** Apply override at directory/context level after validation.
+
+### Anti-Pattern 4: Writing Stderr Messages to Stdout
+
+**What not to do:** `fmt.Println("exported to stdout")` on fd 1
+**Why:** Corrupts the archive stream for piped consumers
+**Instead:** All status messages to `cmd.ErrOrStderr()` (existing pattern)
+
+## Testing Strategy
+
+### Unit Tests
+
+| Test | Location | What |
+|------|----------|------|
+| `TestSpoolFromReader` | lifecycle/import_test.go | Buffer io.Reader to temp, inspect, hash |
+| `TestImportOverrideName` | lifecycle/import_test.go | Override applied to envDir, context |
+| `TestExportToWriter` | lifecycle/export_test.go | Pack to io.Writer, no file creation |
+| `TestStdinSourceBypass` | lifecycle/import_test.go | SourcePathChanged skipped for stdin |
+| `TestImportCommandStdin` | cmd/export_import_test.go | Cobra command reads stdin |
+| `TestImportCommandNameFlag` | cmd/export_import_test.go | --name flag wiring |
+| `TestExportCommandStdout` | cmd/export_import_test.go | --stdout flag wiring |
+
+### UAT Tests
+
+| Test | What |
+|------|------|
+| `t-27-import-stdin.sh` | `cat archive.tar.zst \| docker dcontext import` |
+| `t-28-import-name-override.sh` | `docker dcontext import archive.tar.zst --name renamed` |
+| `t-29-export-stdout.sh` | `docker dcontext export --stdout env > archive.tar.zst` |
+| `t-30-rclone-roundtrip.sh` | export→rclone→import with stdin/stdout |
 
 ## Sources
 
-- docker/cli source (master): `cli-plugins/plugin/plugin.go`, `cli-plugins/manager/manager.go`, `cli-plugins/metadata/metadata.go` — HIGH (primary)
-- docker/cli issues #1809, #3765, #6151 (DOCKER_HOST overrides context; precedence warnings) — HIGH (maintainer-confirmed behavior)
-- docker-library/official-images PRs #18442/#18492 (tag scheme `<ver>-dind`, `27-dind` floating) — HIGH (primary manifest)
-- Local primary source: `~/.docker/contexts/meta/7017e5d6…/meta.json` (store format, sha256-of-name verified: `sha256("test-fabio")` = dir name) — HIGH
-- docs.docker.com context create reference + docker.com blog (dind context `tcp://127.0.0.1:2375` pattern) — MEDIUM
-- moby/moby #31600 (bind-mounting /var/lib/docker per-daemon; exclusive-access rule) — HIGH
-- devcontainers/features #1645/#1653 + tteck/Proxmox #615 (containerd stale-state / restore failure reports) — MEDIUM
-- klauspost/compress zstd README + encoder_options.go — HIGH (primary)
-- stackoverflow 73782128 (tar --xattrs-include='*' --acls for docker data restore) — LOW/MEDIUM
+- Codebase analysis: `internal/lifecycle/export.go`, `internal/lifecycle/import.go`
+- Codebase analysis: `internal/archive/archive.go` (Pack, Inspect, Extract)
+- Codebase analysis: `internal/dockerops/archive_helper.go` (helper container transport)
+- Codebase analysis: `cmd/dcontext/export.go`, `cmd/dcontext/import.go`
+- UAT patterns: `scripts/uat/t-22-export-import-roundtrip.sh`
+- Docker CLI plugin conventions: `github.com/docker/cli/cli-plugins/plugin`
 
 ---
-*Architecture research for: dcontext v1.0 — dind environments via docker contexts*
-*Researched: 2026-08-13*
+*Architecture research for: dcontext stdin/stdout streaming integration*
+*Researched: 2026-08-14*
