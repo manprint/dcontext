@@ -8,6 +8,7 @@ import (
 	"dcontext/internal/contextops"
 	"dcontext/internal/create"
 	"dcontext/internal/lifecycle"
+	"dcontext/internal/registry"
 )
 
 // cliCreateCtxOps adapts the contextops package functions to the create
@@ -66,6 +67,9 @@ func newCreateCommand() *cobra.Command {
 				Stderr: cmd.ErrOrStderr(),
 				Host:   host,
 				Ctx:    cliCreateCtxOps{},
+				PortReserve: func() (int, func(), error) {
+					return registry.ReservePort(stateRoot)
+				},
 			})
 		},
 	}

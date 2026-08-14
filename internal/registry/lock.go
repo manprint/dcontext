@@ -3,9 +3,11 @@ package registry
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
+	"syscall"
 
 	"github.com/gofrs/flock"
 )
@@ -146,4 +148,44 @@ func uniqueSortedLockNames(names []string) ([]string, error) {
 	}
 	sort.Strings(ordered)
 	return ordered, nil
+}
+
+// ReservePort reserves one loopback port across processes. The socket probe is
+// closed before returning, but the per-port flock remains held until release,
+// covering the create pipeline's handoff from allocation to daemon bind.
+func ReservePort(stateRoot string) (port int, release func(), err error) {
+	portsRoot := filepath.Join(stateRoot, "ports")
+	if err := os.MkdirAll(portsRoot, 0o700); err != nil {
+		return 0, nil, fmt.Errorf("create port lock root: %w", err)
+	}
+	if err := os.Chmod(portsRoot, 0o700); err != nil {
+		return 0, nil, fmt.Errorf("secure port lock root: %w", err)
+	}
+	for candidate := 2375; candidate < 3375; candidate++ {
+		lock := flock.New(filepath.Join(portsRoot, fmt.Sprintf("%d.lock", candidate)), flock.SetPermissions(0o600))
+		ok, lockErr := lock.TryLock()
+		if lockErr != nil {
+			_ = lock.Close()
+			return 0, nil, lockErr
+		}
+		if !ok {
+			_ = lock.Close()
+			continue
+		}
+		if err := secureLockPath(lock.Path()); err != nil {
+			_ = lock.Unlock()
+			return 0, nil, err
+		}
+		ln, listenErr := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", candidate))
+		if listenErr != nil {
+			_ = lock.Unlock()
+			if errors.Is(listenErr, syscall.EADDRINUSE) {
+				continue
+			}
+			return 0, nil, fmt.Errorf("port probe 127.0.0.1:%d: %w", candidate, listenErr)
+		}
+		_ = ln.Close()
+		return candidate, func() { _ = lock.Unlock() }, nil
+	}
+	return 0, nil, errors.New("no free loopback port in range 2375-3374")
 }

@@ -205,3 +205,32 @@ func TestAcquireMutationLocksRejectsPathTraversal(t *testing.T) {
 		t.Fatalf("path traversal error = %v", err)
 	}
 }
+
+func TestReservePortUsesDistinctLocksAndReleases(t *testing.T) {
+	stateRoot := t.TempDir()
+	first, releaseFirst, err := ReservePort(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, releaseSecond, err := ReservePort(stateRoot)
+	if err != nil {
+		releaseFirst()
+		t.Fatal(err)
+	}
+	if first == second {
+		releaseFirst()
+		releaseSecond()
+		t.Fatalf("concurrent reservations reused port %d", first)
+	}
+	releaseFirst()
+	releaseSecond()
+
+	third, releaseThird, err := ReservePort(stateRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third != first {
+		t.Logf("released port %d was not first reusable candidate; reserved %d", first, third)
+	}
+	releaseThird()
+}

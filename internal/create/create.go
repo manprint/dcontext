@@ -34,6 +34,9 @@ type RunOptions struct {
 	// PortAlloc allocates the env loopback port (D-20); defaults to
 	// AllocatePort.
 	PortAlloc func() (int, error)
+	// PortReserve optionally allocates and holds a cross-process port
+	// reservation through the daemon bind handoff.
+	PortReserve func() (int, func(), error)
 }
 
 // HostOps is the host-daemon surface the create pipeline needs. dockerops.Host
@@ -171,10 +174,20 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 		return err
 	}
 
-	// 4. Allocate the loopback port (D-20).
-	port, err := opts.PortAlloc()
+	// 4. Allocate the loopback port (D-20). Production callers hold a
+	// cross-process reservation until the daemon has claimed the port.
+	var port int
+	var releasePort func()
+	if opts.PortReserve != nil {
+		port, releasePort, err = opts.PortReserve()
+	} else {
+		port, err = opts.PortAlloc()
+	}
 	if err != nil {
 		return err
+	}
+	if releasePort != nil {
+		defer releasePort()
 	}
 
 	certDir := filepath.Join(envDir, "certs")
