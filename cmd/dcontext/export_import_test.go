@@ -17,8 +17,9 @@ func TestExportAndImportCommandsHaveExactArgumentsAndForceFlag(t *testing.T) {
 	if err := newExportCommand().ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), "accepts 1 arg") {
 		t.Fatalf("export missing-argument error = %v", err)
 	}
-	if err := newImportCommand().ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), "accepts 1 arg") {
-		t.Fatalf("import missing-argument error = %v", err)
+	// Import now accepts 0 args (stdin) or 1 arg (file); 2+ args rejected
+	if err := newImportCommand().ExecuteContext(context.Background()); err == nil || !strings.Contains(err.Error(), "stdin is a terminal") {
+		t.Fatalf("import stdin-stdin error = %v", err)
 	}
 	cmd := newImportCommand()
 	flag := cmd.Flags().Lookup("force")
@@ -84,5 +85,42 @@ func TestExportImportCommandsRegisterOnRoot(t *testing.T) {
 		if _, _, err := root.Find([]string{name}); err != nil {
 			t.Fatalf("root missing %s: %v", name, err)
 		}
+	}
+}
+
+func TestImportCommandAcceptsZeroOrOneArgs(t *testing.T) {
+	// 0 args: enters stdin path (hits TTY check on terminal, not an arg-count error)
+	cmd := newImportCommand()
+	cmd.SetArgs([]string{})
+	err := cmd.ExecuteContext(context.Background())
+	if err == nil || strings.Contains(err.Error(), "expected 0 or 1") {
+		t.Fatalf("0 args should not produce arg-count error, got: %v", err)
+	}
+	// 1 arg: enters file path (fails at os.Open for non-existent file, not arg-count)
+	cmd = newImportCommand()
+	cmd.SetArgs([]string{"archive.tar.zst"})
+	err = cmd.ExecuteContext(context.Background())
+	if err == nil || strings.Contains(err.Error(), "expected 0 or 1") {
+		t.Fatalf("1 arg should not produce arg-count error, got: %v", err)
+	}
+}
+
+func TestImportCommandRejectsTwoArgs(t *testing.T) {
+	cmd := newImportCommand()
+	cmd.SetArgs([]string{"a", "b"})
+	err := cmd.ExecuteContext(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "expected 0 or 1 arguments") {
+		t.Fatalf("expected 2-arg error, got: %v", err)
+	}
+}
+
+func TestImportCommandNameFlagExists(t *testing.T) {
+	cmd := newImportCommand()
+	flag := cmd.Flags().Lookup("name")
+	if flag == nil {
+		t.Fatal("--name flag not registered")
+	}
+	if flag.Usage != "override environment name on import" {
+		t.Fatalf("--name usage = %q, want %q", flag.Usage, "override environment name on import")
 	}
 }
