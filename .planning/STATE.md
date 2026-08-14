@@ -2,18 +2,18 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: Core dind Environments
-current_phase: 02
-current_phase_name: Create & Version Pairing
-status: completed
-stopped_at: Completed 02-03-PLAN.md
-last_updated: "2026-08-14T07:06:35.984Z"
+current_phase: 04
+status: verifying
+stopped_at: Completed 04-06-PLAN.md
+last_updated: "2026-08-14T09:09:28.252Z"
 last_activity: 2026-08-14
-last_activity_desc: Phase 02 Plan 03 complete — INT-01 closed
+last_activity_desc: Phase 04 Plan 06 complete — INT-02 concurrent create closure
 progress:
   total_phases: 4
   completed_phases: 3
   total_plans: 15
-  completed_plans: 13
+  completed_plans: 14
+current_phase_name: export-import-locking
 ---
 
 # Project State
@@ -23,16 +23,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-13)
 
 **Core value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
-**Current focus:** Phase 02 — create-version-pairing
+**Current focus:** Phase 04 — export-import-locking
 
 ## Current Position
 
-Phase: 02 — Create & Version Pairing
-Plan: 3 of 3
-Status: Phase complete — INT-01 closed
-Last activity: 2026-08-14 — Plan 02-03 complete
+Phase: 04 — COMPLETE
+Plan: 6 of 7
+Status: Phase 04 verification pending
+Last activity: 2026-08-14 — Phase 04 marked complete
 
-Progress: [█████████░] 87%
+Progress: [█████████░] 93%
 
 ## Performance Metrics
 
@@ -69,6 +69,7 @@ Progress: [█████████░] 87%
 | Phase 04 P04 | 2h 10m | 3 tasks | 15 files |
 | Phase 04 P05 | 30 min | 2 tasks | 8 files |
 | Phase 02 P03 | 14 min | 2 tasks | 4 files |
+| Phase 04 P06 | 95 min | 2 tasks | 9 files |
 
 ## Accumulated Context
 
@@ -104,6 +105,8 @@ Recent decisions affecting current work:
 - [Phase ?]: 04-05: registered UAT fixtures use exact ownership-scoped EXIT cleanup; run.sh host-clean detection remains unchanged.
 - [Phase ?]: Phase 2 Plan 3: approved D-28 pull resolved image after write-ahead state and before bootstrap; cold-host image absence covered by injected HostOps
 - [Phase ?]: Phase 2 Plan 3: pull failure retains creating env.json and performs no cleanup of unobserved resources; later rollback remains observed-ID based
+- [Phase ?]: Create uses shared global TryRLock only during short per-environment lock acquisition; non-create mutators retain exclusive AcquireMutationLocks semantics.
+- [Phase ?]: ReservePort remains separate from global registry locking and retains selected per-port flock through create success or rollback.
 
 ### Pending Todos
 
@@ -125,6 +128,6 @@ Items acknowledged and carried forward from previous milestone close:
 
 ## Session Continuity
 
-Last session: 2026-08-14T07:06:35.978Z
-Stopped at: Completed 02-03-PLAN.md
+Last session: 2026-08-14T09:08:35.585Z
+Stopped at: Completed 04-06-PLAN.md
 Resume file: None

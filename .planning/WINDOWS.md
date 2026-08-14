@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 6
+open_count: 8
 waived_count: 0
 fixed_count: 0
-total_count: 6
-last_updated: 2026-08-14T01:42:48.942Z
+total_count: 8
+last_updated: 2026-08-14T09:06:36.378Z
 ---
 
 # Broken Windows Ledger
@@ -21,6 +21,8 @@ last_updated: 2026-08-14T01:42:48.942Z
 | 4 | 04 | deviation | internal/lifecycle/import.go | 1 | Expanded force journal for current-context restoration and ownership-aware rollback | open |  | 2026-08-14T00:47:33.248Z |  |
 | 5 | 04 | deviation | cmd/dcontext/import.go | 1 | Added post-lock archive pathname identity recheck before host construction | open |  | 2026-08-14T00:47:33.327Z |  |
 | 6 | 04 | deviation | internal/dockerops/archive_helper.go | 112 | Live Docker helper binds private immutable spool pathname because cross-process /proc fd bind fails; lifecycle retains descriptor-backed validation. | open |  | 2026-08-14T01:42:48.942Z |  |
+| 7 | 04 | deviation | scripts/uat/t-12-create-concurrent.sh | 1 | Early concurrent create UAT exposed transient daemon readiness failure; captured diagnostics and strengthened assertions. | open |  | 2026-08-14T09:06:36.302Z |  |
+| 8 | 04 | deviation | internal/registry/lock.go | 99 | Create lock initialization corrected to acquire shared global reservation before lock-parent setup. | open |  | 2026-08-14T09:06:36.378Z |  |
 
 ````json
 [
@@ -94,6 +96,30 @@ last_updated: 2026-08-14T01:42:48.942Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-08-14T01:42:48.942Z",
+    "resolved_at": null
+  },
+  {
+    "id": 7,
+    "kind": "deviation",
+    "phase": "04",
+    "file": "scripts/uat/t-12-create-concurrent.sh",
+    "line": 1,
+    "description": "Early concurrent create UAT exposed transient daemon readiness failure; captured diagnostics and strengthened assertions.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-08-14T09:06:36.302Z",
+    "resolved_at": null
+  },
+  {
+    "id": 8,
+    "kind": "deviation",
+    "phase": "04",
+    "file": "internal/registry/lock.go",
+    "line": 99,
+    "description": "Create lock initialization corrected to acquire shared global reservation before lock-parent setup.",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-08-14T09:06:36.378Z",
     "resolved_at": null
   }
 ]

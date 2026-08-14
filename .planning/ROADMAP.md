@@ -98,7 +98,7 @@ Plans:
   4. Comandi concorrenti non corrompono lo stato: flock globale + per-ambiente non bloccante con errore "busy" chiaro
   5. Golden test di identità: create → pull immagine → export → destroy → import → immagini/container identici all'originale
 
-**Plans**: 5/7 plans executed
+**Plans**: 6/7 plans executed
 
 Plans:
 
@@ -107,7 +107,7 @@ Plans:
 - [x] 04-03-PLAN.md — Validated import, atomic force replacement, and rollback
 - [x] 04-04-PLAN.md — Automated UAT t-22 through t-26 and coverage evidence
 - [x] 04-05-PLAN.md — Gap closure: semantic t-25 mount comparison, owned EXIT cleanup, repeated full-gate evidence
-- [ ] 04-06-PLAN.md — Gap closure: independent create lock handoff, durable port reservation, repeated t-12 proof (INT-02)
+- [x] 04-06-PLAN.md — Gap closure: independent create lock handoff, durable port reservation, repeated t-12 proof (INT-02)
 - [ ] 04-07-PLAN.md — Gap closure: semantic t-22 mounts, owned failure cleanup, fresh Phase 4 evidence (INT-03)
 
 ## Progress
@@ -120,7 +120,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | 1. Scaffold, Registry & List | TBD | Complete | 2026-08-13 |
 | 2. Create & Version Pairing | 3/3 | Complete | 2026-08-14 |
 | 3. Activate, Deactivate & Remove | 3/3 | Complete    | 2026-08-13 |
-| 4. Export, Import & Locking | 5/5 | Complete    | 2026-08-14 |
+| 4. Export, Import & Locking | 6/7 | In Progress|  |
 
 ## Backlog
 
