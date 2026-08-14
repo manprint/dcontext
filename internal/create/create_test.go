@@ -32,12 +32,15 @@ type fakeHost struct {
 	dist      client.DistributionInspectResult
 	distErr   error
 	pullErr   error
+	coldImage bool
+	pullSeen  bool
 	runErr    map[string]error // keyed by container name
 	rmErr     error
 	exists    map[string]bool
 	pulled    []string
 	created   []string
 	removed   []string
+	events    []string
 }
 
 func (f *fakeHost) ServerVersion(context.Context) (client.ServerVersionResult, error) {
@@ -49,8 +52,13 @@ func (f *fakeHost) DistributionInspect(context.Context, string) (client.Distribu
 }
 
 func (f *fakeHost) PullImage(_ context.Context, ref string, _ io.Writer) error {
+	f.events = append(f.events, "pull:"+ref)
 	f.pulled = append(f.pulled, ref)
-	return f.pullErr
+	if f.pullErr != nil {
+		return f.pullErr
+	}
+	f.pullSeen = true
+	return nil
 }
 
 // RunContainer records the requested name and returns an ID derived from it
@@ -60,6 +68,10 @@ func (f *fakeHost) PullImage(_ context.Context, ref string, _ io.Writer) error {
 // entrypoint (D-22) — so WaitForCertFiles sees them exactly when the
 // bootstrap would have generated them.
 func (f *fakeHost) RunContainer(_ context.Context, cfg client.ContainerCreateOptions) (string, error) {
+	if f.coldImage && !f.pullSeen {
+		return "", errors.New("no such image: pull required before bootstrap")
+	}
+	f.events = append(f.events, "run:"+cfg.Name)
 	f.created = append(f.created, cfg.Name)
 	if err := f.runErr[cfg.Name]; err != nil {
 		return "", err
@@ -126,8 +138,8 @@ func testOpts(t *testing.T) (RunOptions, *fakeHost, *fakeCtx, *strings.Builder) 
 	t.Helper()
 	tWriter = t
 	h := &fakeHost{
-		sv:   client.ServerVersionResult{Version: "29.7.2"},
-		dist: client.DistributionInspectResult{DistributionInspect: registry.DistributionInspect{Descriptor: ocispec.Descriptor{Digest: testDigest2}}},
+		sv:     client.ServerVersionResult{Version: "29.7.2"},
+		dist:   client.DistributionInspectResult{DistributionInspect: registry.DistributionInspect{Descriptor: ocispec.Descriptor{Digest: testDigest2}}},
 		runErr: map[string]error{},
 		exists: map[string]bool{},
 	}
@@ -204,7 +216,7 @@ func TestRunSuccess(t *testing.T) {
 	if env.Digest != testDigest2 {
 		t.Fatalf("digest must be recorded, got %q", env.Digest)
 	}
-	// Pipeline order: bootstrap first (certs), then env container. The
+	// Pipeline order: resolved image pull, bootstrap (certs), then env container. The
 	// bootstrap is removed NORMALLY right after cert generation (observed ID,
 	// step 6) — only the env container survives.
 	if got := strings.Join(h.created, ","); got != "dcontext-testenv-bootstrap,dcontext-testenv" {
@@ -215,6 +227,9 @@ func TestRunSuccess(t *testing.T) {
 	}
 	if got := strings.Join(h.pulled, ","); got != "docker:29.7.2-dind" {
 		t.Fatalf("must pull the RESOLVED tag, got %v", h.pulled)
+	}
+	if got := strings.Join(h.events, ","); got != "pull:docker:29.7.2-dind,run:dcontext-testenv-bootstrap,run:dcontext-testenv" {
+		t.Fatalf("must pull before bootstrap, got %v", got)
 	}
 	if !strings.Contains(stderr.String(), "environment 'testenv' ready on 127.0.0.1:23999") {
 		t.Fatalf("missing success line, got: %s", stderr.String())
@@ -251,13 +266,41 @@ func TestRunFailPull(t *testing.T) {
 
 	err := Run(context.Background(), root, "testenv", opts)
 	assertRollbackState(t, err, root, "testenv", true)
-	// Bootstrap torn down normally; pull failed → rollback removes the
-	// observed context only.
-	if got := strings.Join(h.removed, ","); got != "boot-1" {
-		t.Fatalf("only the normal bootstrap teardown expected, got %v", h.removed)
+	// Pull fails before bootstrap/context creation, so no observed resources
+	// are eligible for rollback.
+	if len(h.removed) != 0 {
+		t.Fatalf("no container removals expected, got %v", h.removed)
 	}
-	if got := strings.Join(c.removed, ","); got != "dcontext-testenv" {
-		t.Fatalf("context must be removed, got %v", c.removed)
+	if len(c.removed) != 0 {
+		t.Fatalf("no context removal expected, got %v", c.removed)
+	}
+	if got := strings.Join(h.created, ","); got != "" {
+		t.Fatalf("pull failure must precede bootstrap, got %v", h.created)
+	}
+	if env := readEnv(t, filepath.Join(root, "testenv", "env.json")); env.Version != "29.7.2" || env.Digest != testDigest2 {
+		t.Fatalf("write-ahead must retain resolved pairing, got version=%q digest=%q", env.Version, env.Digest)
+	}
+}
+
+func TestRunMissingImagePullsBeforeBootstrap(t *testing.T) {
+	root := t.TempDir()
+	opts, h, c, _ := testOpts(t)
+	h.coldImage = true
+
+	if err := Run(context.Background(), root, "testenv", opts); err != nil {
+		t.Fatalf("cold-host create failed after pull: %v", err)
+	}
+	if got := strings.Join(h.events, ","); got != "pull:docker:29.7.2-dind,run:dcontext-testenv-bootstrap,run:dcontext-testenv" {
+		t.Fatalf("cold-host image ordering must be deterministic, got %v", got)
+	}
+	if len(c.created) != 1 || c.created[0] != "testenv" {
+		t.Fatalf("context creation must remain after bootstrap, got %v", c.created)
+	}
+	if got := strings.Join(h.removed, ","); got != "boot-1" {
+		t.Fatalf("bootstrap ownership cleanup mismatch, got %v", h.removed)
+	}
+	if env := readEnv(t, filepath.Join(root, "testenv", "env.json")); env.Status != "running" {
+		t.Fatalf("cold-host create must reach running state, got %q", env.Status)
 	}
 }
 
