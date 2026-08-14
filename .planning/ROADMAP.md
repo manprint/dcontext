@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Scaffold, Registry & List** - Plugin installabile/rilevabile, registro env.json affidabile, `list` con stato riconciliato
 - [x] **Phase 2: Create & Version Pairing** - Ambienti dind sicuri (TLS), persistenti, appaiati alla versione del demone host, senza orfani
 - [x] **Phase 3: Activate, Deactivate & Remove** - Switch di context affidabile con guardia env-var, restore del context precedente, rimozione sicura e recupero stati rotti (completed 2026-08-13)
-- [ ] **Phase 4: Export, Import & Locking** - Backup/restore in tar.zstd consistente e sicuro, lock contro corruzione concorrente
+- [x] **Phase 4: Export, Import & Locking** - Backup/restore in tar.zstd consistente e sicuro, lock contro corruzione concorrente (completed 2026-08-14)
 
 ## Phase Details
 
@@ -53,12 +53,13 @@ Plans:
   4. Nomi fuori `[a-z0-9._-]` rifiutati con errore chiaro prima di qualunque mutazione di stato
   5. Un create fallito non lascia orfani: cleanup di container/context/dir parziali (write-ahead + rollback idempotente); verifica storage driver con warning
 
-**Plans**: 2/2 plans executed
+**Plans**: 3/3 plans executed
 
 Plans:
 
 - [x] 02-01-PLAN.md — Foundation: name validation (LIFE-08), port allocation (D-20), version pairing detection (VER-01 tag chain + digest), env.json port/digest schema (D-34) — unit tests
 - [x] 02-02-PLAN.md — Create orchestration: two-phase dind start, TLS wait-ready, pairing verify, write-ahead + rollback, e2e t-09..t-14, SUMMARY coverage
+- [x] 02-03-PLAN.md — Gap closure: pull resolved image before bootstrap, deterministic image-absent coverage, and rollback evidence (INT-01)
 
 ### Phase 3: Activate, Deactivate & Remove
 
@@ -97,7 +98,7 @@ Plans:
   4. Comandi concorrenti non corrompono lo stato: flock globale + per-ambiente non bloccante con errore "busy" chiaro
   5. Golden test di identità: create → pull immagine → export → destroy → import → immagini/container identici all'originale
 
-**Plans**: 5/5 plans executed
+**Plans**: 5/7 plans executed
 
 Plans:
 
@@ -106,6 +107,8 @@ Plans:
 - [x] 04-03-PLAN.md — Validated import, atomic force replacement, and rollback
 - [x] 04-04-PLAN.md — Automated UAT t-22 through t-26 and coverage evidence
 - [x] 04-05-PLAN.md — Gap closure: semantic t-25 mount comparison, owned EXIT cleanup, repeated full-gate evidence
+- [ ] 04-06-PLAN.md — Gap closure: independent create lock handoff, durable port reservation, repeated t-12 proof (INT-02)
+- [ ] 04-07-PLAN.md — Gap closure: semantic t-22 mounts, owned failure cleanup, fresh Phase 4 evidence (INT-03)
 
 ## Progress
 
@@ -115,9 +118,9 @@ Phases execute in numeric order: 1 → 2 → 3 → 4
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Scaffold, Registry & List | TBD | Complete | 2026-08-13 |
-| 2. Create & Version Pairing | 2/2 | Verification Complete | 2026-08-13 |
+| 2. Create & Version Pairing | 3/3 | In Progress|  |
 | 3. Activate, Deactivate & Remove | 3/3 | Complete    | 2026-08-13 |
-| 4. Export, Import & Locking | 5/5 | In Progress|  |
+| 4. Export, Import & Locking | 5/5 | Complete    | 2026-08-14 |
 
 ## Backlog
 

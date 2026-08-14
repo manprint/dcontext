@@ -9,7 +9,7 @@ Requisiti per milestone v1.0 "Core dind Environments". Ogni requisito mappa a un
 
 ### Lifecycle
 
-- [ ] **LIFE-01**: User can create an environment with `dcontext create [name]` — container `docker:<ver>-dind` privileged, rete host, bind mount `~/.dcontext/environments/<name>/` su `/var/lib/docker`, context `dcontext-<name>`
+- [x] **LIFE-01**: User can create an environment with `dcontext create [name]` — container `docker:<ver>-dind` privileged, rete host, bind mount `~/.dcontext/environments/<name>/` su `/var/lib/docker`, context `dcontext-<name>`
 - [x] **LIFE-02**: User can activate an environment with `dcontext activate [name]` — avvia il container se fermo (wait-ready con timeout), esegue `docker context use dcontext-<name>`, salva il context precedente nello stato
 - [x] **LIFE-03**: User can deactivate an environment with `dcontext deactivate [name]` — ripristina il context precedente registrato all'attivazione (non `default`), ferma il container
 - [ ] **LIFE-04**: User can list environments with `dcontext list` — tabella con NAME, STATUS, ACTIVE (`*`), VERSION, IMAGE, SIZE, CREATED; supporta `--format table|json`, `-q`
@@ -20,7 +20,7 @@ Requisiti per milestone v1.0 "Core dind Environments". Ogni requisito mappa a un
 
 ### Versione
 
-- [ ] **VER-01**: User gets an environment whose dind version pairs with the host daemon — rilevazione `ServerVersion()` del demone host, tag chain `docker:<X.Y.Z>-dind` → `<X.Y>` → `<X>` con verifica manifest e digest registrato nello stato
+- [x] **VER-01**: User gets an environment whose dind version pairs with the host daemon — rilevazione `ServerVersion()` del demone host, tag chain `docker:<X.Y.Z>-dind` → `<X.Y>` → `<X>` con verifica manifest e digest registrato nello stato
 - [ ] **VER-02**: User on Docker CLI 27+ can install the plugin — metadata `SchemaVersion "0.1.0"`, binario `docker-dcontext` in `~/.docker/cli-plugins/`, entrypoint `plugin.Run`
 
 ### Sicurezza
@@ -34,7 +34,7 @@ Requisiti per milestone v1.0 "Core dind Environments". Ogni requisito mappa a un
 
 - [ ] **STATE-01**: dcontext tracks per-environment state in `env.json` — previousContext, versione dind, createdAt, status; reconcile contro stato live (container/context) a ogni comando
 - [x] **STATE-02**: Concurrent dcontext commands don't corrupt state — flock globale e per-ambiente
-- [ ] **STATE-03**: Failed partial create leaves no orphans — cleanup su fallimento (container senza context, dir orfana)
+- [x] **STATE-03**: Failed partial create leaves no orphans — cleanup su fallimento (container senza context, dir orfana)
 - [x] **STATE-04**: User can recover when environment is in partial/broken state — stati `missing`/`partial` visibili in list, remove gestisce stati rotti (helper container per dir root-owned)
 
 ## v2 Requirements
@@ -72,7 +72,7 @@ Popolata durante la creazione del roadmap.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| LIFE-01 | Phase 2 | Pending |
+| LIFE-01 | Phase 2 | Complete |
 | LIFE-02 | Phase 3 | Complete |
 | LIFE-03 | Phase 3 | Complete |
 | LIFE-04 | Phase 1 | Pending |
@@ -80,7 +80,7 @@ Popolata durante la creazione del roadmap.
 | LIFE-06 | Phase 4 | Complete |
 | LIFE-07 | Phase 4 | Complete |
 | LIFE-08 | Phase 2 | Pending |
-| VER-01 | Phase 2 | Pending |
+| VER-01 | Phase 2 | Complete |
 | VER-02 | Phase 1 | Pending |
 | SEC-01 | Phase 3 | Complete |
 | SEC-02 | Phase 2 | Pending |
@@ -88,7 +88,7 @@ Popolata durante la creazione del roadmap.
 | SEC-04 | Phase 4 | Complete |
 | STATE-01 | Phase 1 | Pending |
 | STATE-02 | Phase 4 | Complete |
-| STATE-03 | Phase 2 | Pending |
+| STATE-03 | Phase 2 | Complete |
 | STATE-04 | Phase 3 | Complete |
 
 **Coverage:**
