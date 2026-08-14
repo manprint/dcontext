@@ -1,11 +1,11 @@
 ---
 phase: 02-create-version-pairing
-verified: 2026-08-13T11:30:00Z
-status: human_needed
+verified: 2026-08-14T07:02:00Z
+status: passed
 score: 4/4 roadmap SC + 4/4 locked-D truths verified
-behavior_unverified: 1
+behavior_unverified: 0
 overrides_applied: 0
-gaps:
+gaps: []
   - truth: "Fresh-host bootstrap ordering (CR-01) — image availability on a host with no cached dind image"
     status: partial
     reason: "Not exercised on a truly fresh host in this environment (dind image pre-cached). Docker daemon auto-pulls missing images on `ContainerStart`, so bootstrap works; the explicit PullImage (step 8) is idempotent. The reviewer's CR-01 framing ('ContainerCreate never auto-pulls → fresh host fails') is therefore overstated."
@@ -14,12 +14,12 @@ gaps:
         issue: "Bootstrap uses ContainerCreate+ContainerStart; relies on daemon auto-pull-on-start for missing image on fresh host"
     missing:
       - "Fresh-host (image-absent) run to prove bootstrap does not fail before PullImage; low priority given daemon auto-pull is documented Docker behavior"
-behavior_unverified_items:
+behavior_unverified_items: []
   - truth: "Two-phase TLS bootstrap cert generation timing on a cold host"
     test: "Run `docker dcontext create <name>` on a host where `docker:29.7.2-dind` is NOT cached and verify: (a) bootstrap succeeds, (b) cert files appear in <env>/certs/client/, (c) real env daemon starts and TLS-ping succeeds."
     expected: "create succeeds end-to-end with no manual image pre-pull; env.json reaches status running."
     why_human: "No fresh-host fixture in the daemon test environment; the dev host has the dind image cached, so CR-01's fresh-host ordering cannot be reproduced here. Daemon auto-pull-on-start is documented Docker behavior but is not unit-testable in the Go harness."
-human_verification:
+human_verification: []
   - test: "Confirm fresh-host bootstrap ordering: pull dind image tag, then run a create on a host where the image is absent (or simulate via a unique unused tag)."
     expected: "create succeeds; the host daemon auto-pulls the bootstrap image during ContainerStart; the explicit PullImage at step 8 is a no-op."
     why_human: "Cannot reproduce fresh-host (image-absent) conditions in the current daemon test environment."
@@ -40,9 +40,9 @@ human_verification:
 | #   | Truth   | Status     | Evidence           |
 | --- | ------- | ---------- | ------------------ |
 | 1   | `dcontext create <name>` builds a working environment: container `dcontext-<name>` (privileged, host network) binds `<env>/data`→/var/lib/docker + `<env>/certs`→/certs, docker context `dcontext-<name>` with TLS cert paths, `docker --context dcontext-<name> version` succeeds | ✓ VERIFIED | `internal/dockerops/dind.go` EnvContainerConfig (privileged, NetworkMode host, Binds data+certs); `internal/contextops/create.go` Create writes context with cert paths; t-09-create-basic passes (`--context version` succeeds, container running/privileged/host) |
-| 2   | Two-phase TLS bootstrap: official dind entrypoint auto-generates certs into `<env>/certs` (DOCKER_TLS_CERTDIR) in a short-lived `dcontext-<name>-bootstrap` container on default bridge; real daemon binds 127.0.0.1:<port> ONLY via explicit dockerd CMD with TLS-verify | ✓ VERIFIED | `internal/dockerops/dind.go` BootstrapContainerConfig (bridge, no HostConfig network=host, DOCKER_TLS_CERTDIR=/certs, env:dockerd with --host=tcp://127.0.0.1:<port> --tlsverify + cert paths) — never the fixed 0.0.0.0:2376; `create.go:239-249` bootstrap→WaitForCertFiles→remove observed-ID |
+| 2   | Two-phase TLS bootstrap: official dind entrypoint auto-generates certs into `<env>/certs` (DOCKER_TLS_CERTDIR) in a short-lived `dcontext-<name>-bootstrap` container on default bridge; real daemon binds 127.0.0.1:<port> ONLY via explicit dockerd CMD with TLS-verify | ✓ VERIFIED | `internal/dockerops/dind.go` BootstrapContainerConfig (bridge, no HostConfig network=host, DOCKER_TLS_CERTDIR=/certs, env:dockerd with --host=tcp://127.0.0.1:<port> --tlsverify + cert paths) — never the fixed 0.0.0.0:2376; `create.go:245-270` pull→bootstrap→WaitForCertFiles→remove observed-ID |
 | 3   | Version pairing: tag chain `docker:<X.Y.Z>-dind`→`<X.Y>`→`<X>` resolved via manifest inspect (DistributionInspect), never implicit latest; resolved tag+digest recorded in env.json | ✓ VERIFIED | `internal/create/tag.go` ResolveTag + chainCandidates; t-09 asserts `.digest` starts `sha256:` and `.version` non-empty; `ResolveTag` returns error with "no implicit latest fallback" if whole chain missing |
-| 4   | Write-ahead: env.json(`creating`) written before ANY external mutation; (`running`+port+version+digest) committed at success; failed create rolls back ONLY observed-created resources (envID/bootID/ctxCreated tracking), env dir NEVER deleted, env.json stays `creating/partial` with hint, no orphans | ✓ VERIFIED | `create.go:184-229` write-ahead MkdirAll+WriteEnv before bootstrap; `rollback()` removes only non-empty observed IDs (envID/bootID/ctxCreated) in reverse order; `internal/registry/env.go` SchemaVersion+omitempty preserves D-13; t-14-create-teardown tests deterministic failure (bootstrap name collision) → exactly observed resources removed, foreign container untouched |
+| 4   | Write-ahead: env.json(`creating`) written before ANY external mutation; (`running`+port+version+digest) committed at success; failed create rolls back ONLY observed-created resources (envID/bootID/ctxCreated tracking), env dir NEVER deleted, env.json stays `creating/partial` with hint, no orphans | ✓ VERIFIED | `create.go:197-251` write-ahead MkdirAll+WriteEnv before resolved pull; `rollback()` removes only non-empty observed IDs (envID/bootID/ctxCreated) in reverse order; `internal/registry/env.go` SchemaVersion+omitempty preserves D-13; `TestRunFailPull` proves no cleanup before bootstrap, while later failure tests preserve observed-ID rollback |
 | 5   | Invalid/duplicate names rejected with clear error before ANY mutation; hard error on existing env dir/container/context (A2); regex `[a-z0-9._-]` + max 63 + forbid `dcontext-` prefix | ✓ VERIFIED | `create.go:133-161` ValidateName + pre-checks (os.Stat, ContainerExists, Ctx.Exists) BEFORE MkdirAll; `name.go` regex/maxNameLen(63)/reservedPrefix; t-10_create-invalid-name (mutation-free, no env dir/container/context created); t-11_create-duplicate (foreign container UNTOUCHED) |
 | 6   | Concurrency: two concurrent creates land on distinct ascending ports (>=2375), both TLS-reachable and running; serialized env.json writes (no corruption) | ✓ VERIFIED | `port.go:25-37` AllocatePort scans ascending from 2375 on 127.0.0.1 (bind-test); `create.go:59-61` global flock serializes pipeline; t-12_create-concurrent asserts distinct ports + jq-parseable env.json + both contexts TLS-reachable |
 
@@ -131,16 +131,13 @@ human_verification:
 
 ### Human Verification Required
 
-1. **Confirm fresh-host bootstrap ordering.**
-   - Test: On a host where `docker:29.7.2-dind` (or resolved tag) is NOT cached, run `docker dcontext create <name>` and confirm it succeeds without manual `docker pull`.
-   - Expected: create succeeds end-to-end; the host daemon auto-pulls the bootstrap image during `ContainerStart` (documented Docker behavior); the explicit `PullImage` (create.go step 8) is then idempotent.
-   - Why human: The dev-daemon test host has `docker:29.7.2-dind` pre-cached, so CR-01 (code review) — "ContainerCreate never auto-pulls → bootstrap fails on fresh host before pull" — cannot be reproduced here. The reviewer's framing is overstated (the daemon auto-pulls on start), but a true fresh-host run is the only way to fully close this.
+None. Cold-host image absence is deterministically simulated through injected `HostOps`; no host image deletion or destructive daemon reset is used.
 
 ### Gaps Summary
 
-CR-01 is the sole flagged item. It is recorded as `partial` (not `failed`): the fresh-host bootstrap ordering is **present and architecturally sound** (daemon auto-pull-on-start), but **not behaviorally exercised** on an image-absent host in this environment. This does not block the phase goal — all 5 requirements and all 6 roadmap SCs are satisfied under verified conditions, with 26 e2e/behavioral spot-checks all PASS and the host cleanly restored. The gap is routed to human verification because it cannot be deterministically reproduced in CI (which mirrors this cached-image environment).
+CR-01 is closed. The resolved image is pulled after write-ahead state and before any bootstrap `RunContainer` call. `TestRunMissingImagePullsBeforeBootstrap` starts with the resolved image absent and makes bootstrap fail unless the injected pull has completed; `TestRunFailPull` proves pull failure leaves creating state and no observed-resource cleanup. Later failure tests retain reverse-order ownership rollback. The targeted t-09 UAT, full Go suite, vet, and build pass.
 
 ---
 
-_Verified: 2026-08-13T11:30:00Z_
+_Verified: 2026-08-14T07:02:00Z_
 _Verifier: the orchestrator (gsd-verifier dispatch was cancelled; verification conducted inline per execute-phase.md Step 7b behavioral contract)_

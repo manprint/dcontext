@@ -252,7 +252,7 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 
 	// 7. Bootstrap certs FIRST (D-22, Pattern 1): the official entrypoint
 	// generates the TLS material into <env>/certs (~1-2s). The CLI context
-	// create (step 7) READS the cert files, so they must exist before it
+	// create (step 8) READS the cert files, so they must exist before it
 	// (verified: dead endpoint ok, missing files fail) — the bootstrap is the
 	// D-28 "context before real container" order with the D-22 mechanism
 	// inserted ahead of it. Wait for all three client files (Pitfall 3), then
