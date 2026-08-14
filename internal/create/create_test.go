@@ -218,7 +218,7 @@ func TestRunSuccess(t *testing.T) {
 	}
 	// Pipeline order: resolved image pull, bootstrap (certs), then env container. The
 	// bootstrap is removed NORMALLY right after cert generation (observed ID,
-	// step 6) — only the env container survives.
+	// step 7) — only the env container survives.
 	if got := strings.Join(h.created, ","); got != "dcontext-testenv-bootstrap,dcontext-testenv" {
 		t.Fatalf("unexpected container creation order: %s", got)
 	}
@@ -299,6 +299,9 @@ func TestRunMissingImagePullsBeforeBootstrap(t *testing.T) {
 	if len(c.created) != 1 || c.created[0] != "testenv" {
 		t.Fatalf("context creation must remain after bootstrap, got %v", c.created)
 	}
+	if len(c.removed) != 0 {
+		t.Fatalf("successful cold-host create must not roll back context, got %v", c.removed)
+	}
 	if got := strings.Join(h.removed, ","); got != "boot-1" {
 		t.Fatalf("bootstrap ownership cleanup mismatch, got %v", h.removed)
 	}
@@ -315,7 +318,7 @@ func TestRunFailBootstrapCreate(t *testing.T) {
 	err := Run(context.Background(), root, "testenv", opts)
 	assertRollbackState(t, err, root, "testenv", true)
 	// Bootstrap never started (no ID observed) and the context is only
-	// created AFTER certs (step 7) — nothing owned this run, nothing removed.
+	// created AFTER certs (step 8) — nothing owned this run, nothing removed.
 	if len(h.removed) != 0 {
 		t.Fatalf("no container removals expected, got %v", h.removed)
 	}
