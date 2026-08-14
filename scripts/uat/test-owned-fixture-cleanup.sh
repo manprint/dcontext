@@ -38,7 +38,7 @@ docker_default context create "${UNRELATED_CONTEXT}" --docker "host=unix:///var/
 
 set +e
 UAT_CLEANUP_PROBE_CHILD=1 UAT_KEEP_WORK=1 UAT_CLEANUP_TRACE="${TRACE}" UAT_WORK_DIR="${WORK}" \
-  "${BASH_SOURCE[0]}" child >/dev/null 2>&1
+  bash "${BASH_SOURCE[0]}" child >/dev/null 2>&1
 child_rc=$?
 set -e
 assert_eq "${child_rc}" "1" "${ID} child preserves assertion status"
