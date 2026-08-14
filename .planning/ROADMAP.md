@@ -45,7 +45,7 @@ Plans:
   2. All status and progress messages go to stderr only when `--stdout` active
   3. Export handles SIGPIPE gracefully (exit 0 on broken pipe)
 
-**Plans:** 2/2 plans complete
+**Plans:** 2/2 plans executed
 
 - [x] 06-01-PLAN.md — Explicit stdout export path and SIGPIPE handling
 - [x] 06-02-PLAN.md — Command, stream separation, and broken-pipe regression tests
@@ -55,7 +55,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 5. Import Streaming | 1/1 | Complete    | 2026-08-14 |
-| 6. Stdout Export | 2/2 | Complete    | 2026-08-14 |
+| 6. Stdout Export | 2/2 | In Progress|  |
 
 ### Phase 7: dockerized rclone stdin/stdout UAT
 
