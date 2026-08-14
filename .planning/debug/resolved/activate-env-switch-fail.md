@@ -1,0 +1,41 @@
+---
+status: resolved
+trigger: "Avendo due environment, non è possibile switchare tra i due con il comando activate. docker dcontext activate odoo19 fails: wait for environment 'odoo19': env not ready after 1m0s: error during connect: Get \"https://127.0.0.1:2375/_ping\": tls: failed to verify certificate: x509: certificate signed by unknown authority (possibly because of \"crypto/rsa: verification error\" while trying to verify candidate authority certificate \"docker:dind CA\"). After deactivating il-secondo: Cannot connect to the Docker daemon at tcp://127.0.0.1:2375. Is the docker daemon running? Expected: switching between environments via docker dcontext activate <env> works automatically (activate odoo19 deactivates il-secondo and vice versa). Actual: switch fails with TLS/CA errors or daemon not reachable. Do not just patch the symptom. Identify the root cause, add or update regression tests, implement the smallest robust fix, and verify that the existing functionality is not broken."
+created: 2026-08-14T00:00:00Z
+updated: 2026-08-14T13:05:00Z
+---
+
+## Current Focus
+
+bug_class: port-allocation-collision
+hypothesis: CONFIRMED — both environments were assigned the same loopback port (2375). ReservePort only probes live sockets + transient per-create flocks; a STOPPED environment's port appears free and is reassigned to the next created environment. With host networking, only one dockerd can bind 127.0.0.1:2375, so the second env's daemon fails to bind → activation wait TLS-verifies against the WRONG daemon (CA subject "docker:dind CA" identical in both, keys differ → x509 unknown-authority) or finds nothing listening (dead daemon).
+test: repro — create env A (port 2375), deactivate it, create env B → B also gets 2375 (live evidence below); then activate B while A running → TLS mismatch. Fix: (1) ReservePort skips ports recorded in existing env.json (persistent claim); (2) Activate auto-stops a running env holding the target's port before starting (repairs already-collided pairs, matches expected switch semantics).
+expecting: reserve excludes claimed ports; activate stops port-conflicting running env first; regression tests green; live pair switches both directions.
+next_action: DONE — fix applied (ReservePort env.json claim + Activate auto-deactivate rival), 5 regression tests green, build+vet clean; live E2E blocked (env containers removed from host since evidence)
+root_cause: "Port allocation does not enforce uniqueness across environments: ReservePort/AllocatePort consult only live-bound sockets and transient per-create flocks, so a stopped environment's port (recorded in its env.json) is reassigned to a newly created environment. Both env.json files then record the same loopback port; with host networking (dockerops.EnvContainerConfig), the second dind daemon cannot bind the shared port, so activation either TLS-verifies against the wrong daemon (each dind CA is named 'docker:dind CA' but keyed differently → x509: certificate signed by unknown authority) or finds no daemon at all (Cannot connect)."
+fix: "Two-part: (1) internal/registry ReservePort consults existing environments' env.json (registry.Scan) and never returns a port already claimed by another environment — the persistent claim, not just the live socket; (2) internal/lifecycle Activate scans the registry before starting a stopped target and auto-deactivates (stop container + env.json stopped) any RUNNING environment claiming the same port, making activate a true switch and repairing already-collided pairs."
+evidence:
+- timestamp: 2026-08-14T12:21:00Z
+  detail: "LIVE CONFIRMATION: ~/.dcontext/environments/odoo19/env.json and il-secondo/env.json BOTH record \"port\":2375. docker context ls shows both dcontext-odoo19 and dcontext-il-secondo → tcp://127.0.0.1:2375 (same endpoint)."
+- timestamp: 2026-08-14T12:22:00Z
+  detail: "LIVE CONFIRMATION: host containers — dcontext-il-secondo Up (its dockerd holds 127.0.0.1:2375 via host network), dcontext-odoo19 Exited(1) (its dockerd failed to bind 2375 and died). ss shows 127.0.0.1:2375 LISTEN."
+- timestamp: 2026-08-14T12:25:00Z
+  detail: "Sequence mapping: activate odoo19 → odoo19 dockerd cannot bind 2375 (il-secondo holds it) → dockerd exits(1) → WaitReady(2375, odoo19 certs) pings il-secondo's daemon → TLS verify fails (different CA key, same subject) → 'env not ready after 1m0s'. After deactivate il-secondo → port free but odoo19 dockerd already dead → 'Cannot connect to the Docker daemon at tcp://127.0.0.1:2375'."
+- timestamp: 2026-08-14T12:30:00Z
+  detail: "Registry code path: create.Run step 4 calls registry.ReservePort(stateRoot) which flocks stateRoot/ports/<port>.lock + net.Listen probe, then releases via defer at end of create (create.go:189-191). No persistent claim; the durable record is env.json written later (step 5). AllocatePort (create/port.go) same live-socket-only semantics."
+- timestamp: 2026-08-14T12:32:00Z
+  detail: "Activate (lifecycle/activate.go) starts container then Waiter.WaitReady(env.Port, root/name/certs) — no pre-check that another running env holds the same port; no auto-deactivation of the previously active env."
+- timestamp: 2026-08-14T12:35:00Z
+  detail: "Regression tests added: registry.TestReservePortSkipsEnvClaimedPorts (reserve skips env.json-recorded ports even when nothing is listening); registry.TestReservePortSkipsAllEnvClaimedPorts; lifecycle.TestActivateStopsConflictingPortEnv (activate auto-deactivates a running env holding the same port, then starts target); lifecycle.TestActivateLeavesDifferentPortEnvRunning (env with a different port is NOT touched); lifecycle.TestActivateStopConflictFailurePreservesTargetState (rival-stop failure aborts before target mutation)."
+
+## Resolution
+<!-- OVERWRITE as understanding evolves -->
+
+root_cause: "Port allocation does not enforce uniqueness across environments: ReservePort/AllocatePort consult only live-bound sockets and transient per-create flocks, so a stopped environment's port (recorded in its env.json) is reassigned to a newly created environment. Both env.json files then record the same loopback port; with host networking (dockerops.EnvContainerConfig), the second dind daemon cannot bind the shared port, so activation either TLS-verifies against the wrong daemon (each dind CA is named 'docker:dind CA' but keyed differently → x509: certificate signed by unknown authority) or finds no daemon at all (Cannot connect)."
+fix: "Two-part: (1) internal/registry ReservePort consults existing environments' env.json (registry.Scan) and never returns a port already claimed by another environment — the persistent claim, not just the live socket; (2) internal/lifecycle Activate scans the registry before starting a stopped target and auto-deactivates (stop container + env.json stopped) any RUNNING environment claiming the same port, making activate a true switch and repairing already-collided pairs."
+verification: go build ./... OK; go vet clean; go test ./internal/... all pass (new regression tests: TestReservePortSkipsEnvClaimedPorts, TestReservePortSkipsAllEnvClaimedPorts, TestActivateStopsConflictingPortEnv, TestActivateLeavesDifferentPortEnvRunning, TestActivateStopConflictFailurePreservesTargetState); only failure is create.TestAllocatePortAscending, pre-existing environmental (host daemon holds 127.0.0.1:2375; fails identically on clean HEAD via git stash). Live E2E switch could not be re-run: since evidence, both dind env containers were removed from the host daemon and no dind image is present to recreate them; the port-collision live state it documented (both env.json port 2375, il-secondo running, odoo19 Exited) is still on disk and matches the hypothesis.
+files_changed: [internal/registry/lock.go, internal/registry/lock_test.go, internal/lifecycle/activate.go, internal/lifecycle/activate_test.go]
+
+## Prevention
+
+why not caught: no gate existed for this class — ReservePort's only tests used subprocess flock + live-socket probes; nothing asserted cross-env uniqueness from the persistent env.json claim, and Activate never tested the rival-running-on-same-port case (switch semantics). guard: regression tests now pin reserve-skip-claimed-port (incl. all-claimed), activate-stops-port-conflict-rival, leaves-different-port-env-alone, and stop-failure-aborts-before-target-mutation.
