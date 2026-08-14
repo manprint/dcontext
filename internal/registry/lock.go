@@ -105,10 +105,6 @@ func AcquireCreateMutationLocks(stateRoot string, name string) (*MutationLocks, 
 	if err := ensureStateRoot(stateRoot); err != nil {
 		return nil, err
 	}
-	if err := ensureLocksRoot(stateRoot); err != nil {
-		return nil, err
-	}
-
 	global := flock.New(filepath.Join(stateRoot, ".lock"), flock.SetPermissions(0o600))
 	ok, err := trySharedGlobal(global)
 	if err != nil {
@@ -120,6 +116,10 @@ func AcquireCreateMutationLocks(stateRoot string, name string) (*MutationLocks, 
 		return nil, ErrRegistryBusy
 	}
 	if err := secureLockPath(global.Path()); err != nil {
+		_ = global.Unlock()
+		return nil, err
+	}
+	if err := ensureLocksRoot(stateRoot); err != nil {
 		_ = global.Unlock()
 		return nil, err
 	}

@@ -10,6 +10,17 @@ docker --context default info >/dev/null 2>&1 || {
   exit 1
 }
 
+assert_host_clean() {
+  local leftovers
+  leftovers="$(docker --context default ps -a --filter name=dcontext- --format '{{.Names}}'; docker --context default context ls --format '{{.Name}}' | grep '^dcontext-' || true; ls -d /tmp/dctx-uat.* 2>/dev/null || true)"
+  [ -z "${leftovers}" ] || {
+    printf 'FAIL %s: pre-existing or leaked host resources:\n%s\n' "${ID}" "${leftovers}"
+    exit 1
+  }
+}
+
+assert_host_clean
+
 for round in 1 2 3; do
   round_work="$(mktemp -d /tmp/dctx-uat.t12-repeat.XXXXXX)" || {
     echo "FAIL ${ID}: cannot create isolated WORK for round ${round}"
@@ -33,6 +44,7 @@ for round in 1 2 3; do
   fi
   printf '%s\n' "${output}"
   rm -rf "${round_work}"
+  assert_host_clean
   printf 'PASS %s round %d\n' "${ID}" "${round}"
 done
 
