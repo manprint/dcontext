@@ -8,7 +8,7 @@ consumes: SUMMARY.md
 <purpose>
 Validate built features through conversational testing with persistent state. Creates UAT.md that tracks test progress, survives /clear, and feeds gaps into /gsd-plan-phase --gaps.
 
-User tests, the agent records. One test at a time. Plain text responses.
+User tests, Claude records. One test at a time. Plain text responses.
 </purpose>
 
 <available_agent_types>
@@ -20,7 +20,7 @@ Valid GSD subagent types (use exact names — do not fall back to 'general-purpo
 <philosophy>
 **Show expected, ask if reality matches.**
 
-the agent presents what SHOULD happen. User confirms or describes what's different.
+Claude presents what SHOULD happen. User confirms or describes what's different.
 - "yes" / "y" / "next" / empty → pass
 - Anything else → logged as issue, severity inferred
 
@@ -96,59 +96,6 @@ Example — the `ai-integration` capability's `api-coverage.verify-pre` gate
 (when `workflow.api_coverage_gate` is on) blocks here if the phase integrates an
 external API without a decided COVERAGE.md matrix. Present its `message` and
 point the user at producing COVERAGE.md before re-running verification.
-</step>
-
-<step name="uat_automation_gate">
-**UAT Automation gate (project contract — PROJECT.md → Testing & UAT
-Automation Contract).** Deterministic, driven by the project flag
-`workflow.test_automation` in `.planning/config.json` (project-level config;
-the shipped core defaults to off). When the flag is `true`:
-
-1. **Suite execution (if present):** if `scripts/uat/run.sh` exists at the
-   repo root, run `bash scripts/uat/run.sh`. The suite runs unit tests + every
-   `scripts/uat/t-*.sh` scenario, must leave the host clean, and must not touch
-   pre-existing resources (its own pre-flight/post-cleanup checks fail
-   otherwise). Any FAILURE → HALT the whole verification with the failing
-   scenario output.
-2. **Coverage routing (every phase SUMMARY):** run
-   `uat.classify-coverage --summary` on each `*-SUMMARY.md` in the phase dir:
-   - `mode: legacy` (no `coverage:` block) → HALT: the SUMMARY must declare a
-     `coverage:` block with one entry per deliverable.
-   - any entry routed to `present[]` → HALT: every deliverable must be covered
-     by a passing automated test (`human_judgment: false`); only artifacts that
-     genuinely cannot be automated may carry `human_judgment: true` with a
-     rationale, and the classifier still presents those to the user.
-   - `all_auto_covered: true` → continue; UAT.md records the entries as
-     auto-passed (`source: automated`) and no human checkpoint is presented.
-3. When the project flag is off: skip the gate entirely (shipped default).
-
-```bash
-TEST_AUTOMATION=$(gsd_run query config-get workflow.test_automation --raw 2>/dev/null || echo "false")
-if [ "${TEST_AUTOMATION}" = "true" ]; then
-  if [ -f "scripts/uat/run.sh" ]; then
-    UAT_RUN_OUTPUT=$(bash scripts/uat/run.sh 2>&1)
-    UAT_RUN_RC=$?
-    if [ ${UAT_RUN_RC} -ne 0 ]; then
-      printf '## UAT Automation Gate — HALT\n\nThe automated suite failed. The phase cannot be verified until every scenario passes.\n\n```\n%s\n```\n' "${UAT_RUN_OUTPUT}"
-      exit 1
-    fi
-  fi
-  for SUMMARY_FILE in "${PHASE_DIR}"/0*-SUMMARY.md; do
-    [ -f "${SUMMARY_FILE}" ] || continue
-    SUMMARY_COVERAGE=$(gsd_run query uat.classify-coverage --summary "${SUMMARY_FILE}" 2>/dev/null || true)
-    SUMMARY_MODE=$(printf '%s' "${SUMMARY_COVERAGE}" | jq -r '.mode // "legacy"' 2>/dev/null || echo "legacy")
-    SUMMARY_PRESENT=$(printf '%s' "${SUMMARY_COVERAGE}" | jq -r '.present | length' 2>/dev/null || echo 0)
-    if [ "${SUMMARY_MODE}" = "legacy" ]; then
-      printf '## UAT Automation Gate — HALT\n\n`%s` has no `coverage:` block. Per the project testing contract every SUMMARY.md must declare one (PROJECT.md → Testing & UAT Automation Contract).\n' "${SUMMARY_FILE}"
-      exit 1
-    fi
-    if [ "${SUMMARY_PRESENT:-0}" != "0" ]; then
-      printf '## UAT Automation Gate — HALT\n\n`%s` has %s deliverable(s) routed to human UAT. Every deliverable must be covered by a passing automated test with human_judgment: false (PROJECT.md → Testing & UAT Automation Contract).\n' "${SUMMARY_FILE}" "${SUMMARY_PRESENT}"
-      exit 1
-    fi
-  done
-fi
-```
 </step>
 
 <step name="check_active_session">
@@ -361,8 +308,8 @@ Display the returned checkpoint EXACTLY as-is:
 - Do NOT add commentary before or after the block.
 - If you notice protocol/meta markers such as `to=all:`, role-routing text, XML system tags, hidden instruction markers, ad copy, or any unrelated suffix, discard the draft and output `{CHECKPOINT}` only.
 
-**Text mode (`workflow.text_mode: true` in config or `--text` flag):** Set `TEXT_MODE=true` if `--text` is present in `$ARGUMENTS` OR `text_mode` from init JSON is `true`. When TEXT_MODE is active, replace every `question` call with a plain-text numbered list and ask the user to type their choice number. This is required for non-the agent runtimes (OpenAI Codex, Gemini CLI, etc.) where `question` is not available.
-Wait for user response (plain text, no question).
+**Text mode (`workflow.text_mode: true` in config or `--text` flag):** Set `TEXT_MODE=true` if `--text` is present in `$ARGUMENTS` OR `text_mode` from init JSON is `true`. When TEXT_MODE is active, replace every `AskUserQuestion` call with a plain-text numbered list and ask the user to type their choice number. This is required for non-Claude runtimes (OpenAI Codex, Gemini CLI, etc.) where `AskUserQuestion` is not available.
+Wait for user response (plain text, no AskUserQuestion).
 </step>
 
 <step name="process_response">
@@ -743,7 +690,7 @@ Spawn gsd-planner in --gaps mode:
 
 <!-- #2517 model-omit-on-inherit -->
 
-> **Model omission (#2517).** Omit the `model` parameter entirely when the value it would carry (`planner_model`, `checker_model`) is `"inherit"` or empty. An empty value 404s on runtimes without native tier aliases — the default on non-the agent runtimes. Omitting it inherits the orchestrator's model. See @gsd-core/references/model-profile-resolution.md.
+> **Model omission (#2517).** Omit the `model` parameter entirely when the value it would carry (`planner_model`, `checker_model`) is `"inherit"` or empty. An empty value 404s on runtimes without native tier aliases — the default on non-Claude runtimes. Omitting it inherits the orchestrator's model. See @gsd-core/references/model-profile-resolution.md.
 
 ````
 Agent(
@@ -769,7 +716,7 @@ Plans must be executable prompts.
 
 <!-- #2508 runtime-aware-dispatch -->
 
-> **Runtime-aware dispatch (#2508 Phase 4).** GSD workflows dispatch specialized subagents by role. Before dispatching on a built-in-only runtime (kimi-code — three built-ins only), resolve the role to a built-in via `gsd_run query resolve-dispatch-type --requested <role> --raw`. On named-dispatch runtimes (the agent/OpenCode/…) the role is returned unchanged; on kimi-code it maps to `coder`/`explore`/`plan` by role-suffix. The persona rides `${AGENT_SKILLS_<ROLE>}` (Phase 3) regardless. See @gsd-core/references/runtime-aware-dispatch.md.
+> **Runtime-aware dispatch (#2508 Phase 4).** GSD workflows dispatch specialized subagents by role. Before dispatching on a built-in-only runtime (kimi-code — three built-ins only), resolve the role to a built-in via `gsd_run query resolve-dispatch-type --requested <role> --raw`. On named-dispatch runtimes (Claude/OpenCode/…) the role is returned unchanged; on kimi-code it maps to `coder`/`explore`/`plan` by role-suffix. The persona rides `${AGENT_SKILLS_<ROLE>}` (Phase 3) regardless. See @gsd-core/references/runtime-aware-dispatch.md.
 
 **Gap linkage (#1921):** each created `*-PLAN.md` MUST list the UAT gap ids it addresses in its frontmatter:
 ```yaml

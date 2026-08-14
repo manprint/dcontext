@@ -1,0 +1,1 @@
+{"content":"OWASP path traversal guidance requires known-good validation and normalization of filesystem input; archive extraction must reject absolute and traversal paths and not trust archive-provided path components.","source":"web","provider":"websearch","confidence":"LOW","fetched_at":"2026-08-13T20:44:52.751Z","ttl":86400000,"kind":"web"}
