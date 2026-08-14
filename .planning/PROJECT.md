@@ -19,7 +19,10 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 
 ### Active
 
-(None — start next milestone with `/gsd-new-milestone`.)
+- [ ] IMP-01: Import environment with custom name via `--name` flag
+- [ ] IMP-02: Import environment from stdin (pipe from rclone cat)
+- [ ] IMP-03: Export environment to stdout (pipe to rclone rcat)
+- [ ] IMP-04: UAT with dockerized rclone and temporary local remote
 
 ### Out of Scope
 
@@ -27,6 +30,16 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - dind rootless — si usa `docker:dind` ufficiale (privileged)
 - Cluster multi-host / orchestrazione remota
 - Web UI o interfaccia grafica
+
+## Current Milestone: v1.1 Import/Export Streaming
+
+**Goal:** Enable piping import/export through stdin/stdout for remote storage workflows (rclone).
+
+**Target features:**
+- `import --name <env>` — rename environment on import
+- `import` from stdin — pipe from `rclone cat` or similar
+- `export --stdout` — pipe to `rclone rcat` or similar (stops env, writes to stdout)
+- UAT: dockerized rclone tests with temporary local remote, host cleanup
 
 ## Context
 
@@ -101,4 +114,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-08-14 after v1.0 milestone*
+*Last updated: 2026-08-14 after v1.1 milestone start*
