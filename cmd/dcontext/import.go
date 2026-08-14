@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -39,6 +40,13 @@ func newImportCommand() *cobra.Command {
 				return err
 			}
 			defer locks.Unlock()
+			changed, err := lifecycle.SourcePathChanged(source.SourcePath, source)
+			if err != nil {
+				return fmt.Errorf("recheck import archive identity: %w", err)
+			}
+			if changed {
+				return errors.New("import archive changed between validation and lock acquisition")
+			}
 			host, err := newPinnedHost()
 			if err != nil {
 				return err
