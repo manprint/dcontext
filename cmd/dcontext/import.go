@@ -62,7 +62,7 @@ func newImportCommand() *cobra.Command {
 				if err := create.ValidateName(nameOverride); err != nil {
 					return err
 				}
-				source.Inspection.RootName = nameOverride
+				source.OverrideName = nameOverride
 			}
 			name := source.Inspection.RootName
 			stateRoot, root, err := mutationRoots()

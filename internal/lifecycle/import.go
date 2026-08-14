@@ -23,11 +23,12 @@ import (
 // ImportSource is a descriptor-backed, immutable archive copy. The original
 // command-line pathname is never used after this object is created.
 type ImportSource struct {
-	File        *os.File
-	Inspection  archive.Inspection
-	ArchiveHash string
-	SourcePath  string
-	FileID      FileIdentity
+	File         *os.File
+	Inspection   archive.Inspection
+	ArchiveHash  string
+	SourcePath   string
+	FileID       FileIdentity
+	OverrideName string // --name flag value; applied after reinspection
 }
 
 // SpoolFromReader copies an io.Reader (e.g. stdin pipe) to a private
@@ -207,6 +208,11 @@ func Import(ctx context.Context, root string, source *ImportSource, force bool, 
 		return err
 	}
 	name := source.Inspection.RootName
+	// Apply --name override after reinspection (which resets Inspection)
+	if source.OverrideName != "" {
+		name = source.OverrideName
+		source.Inspection.RootName = name
+	}
 	if err := create.ValidateName(name); err != nil {
 		return err
 	}

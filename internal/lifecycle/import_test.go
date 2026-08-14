@@ -272,3 +272,105 @@ func TestSourcePathReplacementDoesNotChangeSpoolBytes(t *testing.T) {
 		t.Fatalf("immutable spool should remain valid after path replacement: %v", err)
 	}
 }
+
+func TestSpoolFromReaderBuffersToTempAndReturnsEmptySourcePath(t *testing.T) {
+	// Build archive bytes in memory
+	var compressed bytes.Buffer
+	enc, err := zstd.NewWriter(&compressed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tarWriter := tar.NewWriter(enc)
+	env := registry.Env{SchemaVersion: registry.EnvSchemaVersion, Name: "reader-test", Version: "29.7.2", Digest: "sha256:good", Port: 23999}
+	envBytes, _ := json.Marshal(env)
+	if err := tarWriter.WriteHeader(&tar.Header{Name: "reader-test/", Typeflag: tar.TypeDir, Mode: 0o700}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tarWriter.WriteHeader(&tar.Header{Name: "reader-test/env.json", Typeflag: tar.TypeReg, Mode: 0o600, Size: int64(len(envBytes))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tarWriter.Write(envBytes); err != nil {
+		t.Fatal(err)
+	}
+	if err := tarWriter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := enc.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pipe archive bytes through io.Pipe (simulates stdin)
+	pr, pw := io.Pipe()
+	go func() {
+		_, _ = pw.Write(compressed.Bytes())
+		pw.Close()
+	}()
+
+	source, err := SpoolFromReader(pr)
+	if err != nil {
+		t.Fatalf("SpoolFromReader failed: %v", err)
+	}
+	defer source.Close()
+
+	if source.SourcePath != "" {
+		t.Fatalf("expected empty SourcePath for stdin, got %q", source.SourcePath)
+	}
+	if source.Inspection.RootName != "reader-test" {
+		t.Fatalf("expected RootName 'reader-test', got %q", source.Inspection.RootName)
+	}
+	// Verify spool file is regular and seekable
+	info, err := source.File.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() {
+		t.Fatalf("spool file should be regular, got mode %v", info.Mode())
+	}
+}
+
+func TestSpoolFromReaderRejectsNilReader(t *testing.T) {
+	_, err := SpoolFromReader(nil)
+	if err == nil || !strings.Contains(err.Error(), "import archive is required") {
+		t.Fatalf("expected nil-reader error, got %v", err)
+	}
+}
+
+func TestImportWithNameOverrideUsesOverriddenName(t *testing.T) {
+	clearLifecycleEnv(t)
+	source := validImportSource(t, "original")
+	defer source.Close()
+	// Simulate --name override
+	source.OverrideName = "custom"
+	root := t.TempDir()
+	extractor := &importExtractorFake{}
+	host := &importHostFake{
+		lifecycleHostFake: lifecycleHostFake{},
+		available:         true,
+		images:            []dockerops.ImageState{{Exists: true, ID: "image", CanonicalTag: "docker:29.7.2-dind", RepoDigests: []string{"docker@sha256:good"}, Available: true}},
+	}
+	ctxOps := &importCtxFake{}
+	waiter := &lifecycleWaiterFake{}
+	state := &lifecycleStateFake{}
+	err := Import(context.Background(), root, source, false, RunOptions{
+		Host:      host,
+		Ctx:       ctxOps,
+		Extractor: extractor,
+		Space:     permissiveSpaceChecker{},
+		Waiter:    waiter,
+		State:     state,
+	})
+	if err != nil {
+		t.Fatalf("import with name override failed: %v", err)
+	}
+	// Verify the overridden name was used for context and directory
+	if len(ctxOps.created) != 1 || ctxOps.created[0] != "custom" {
+		t.Fatalf("expected context created with name 'custom', got %v", ctxOps.created)
+	}
+	if len(host.created) != 1 || host.created[0] != "dcontext-custom" {
+		t.Fatalf("expected container created with name 'dcontext-custom', got %v", host.created)
+	}
+	// Verify directory used overridden name
+	if !pathExists(filepath.Join(root, "custom")) {
+		t.Fatalf("expected directory at %s/custom, not found", root)
+	}
+}
