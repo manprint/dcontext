@@ -7,29 +7,63 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"dcontext/internal/create"
 	"dcontext/internal/lifecycle"
 )
 
 func newImportCommand() *cobra.Command {
 	var force bool
+	var nameOverride string
 	cmd := &cobra.Command{
-		Use:   "import <file>",
+		Use:   "import [file]",
 		Short: "Import an environment archive",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				return fmt.Errorf("expected 0 or 1 arguments, got %d", len(args))
+			}
 			if err := lifecycle.Guard(cmd.Context(), true); err != nil {
 				return err
 			}
-			input, err := os.Open(args[0])
-			if err != nil {
-				return fmt.Errorf("open import archive: %w", err)
+			// TTY detection when no args (stdin mode)
+			if len(args) == 0 {
+				info, err := os.Stdin.Stat()
+				if err != nil {
+					return fmt.Errorf("check stdin: %w", err)
+				}
+				if info.Mode()&os.ModeCharDevice != 0 {
+					fmt.Fprintln(cmd.ErrOrStderr(), "warning: reading from terminal, pipe a file instead")
+					return errors.New("stdin is a terminal")
+				}
 			}
-			source, err := lifecycle.SpoolImport(input)
-			_ = input.Close()
-			if err != nil {
-				return err
+			// Branch input source: stdin or file
+			var source *lifecycle.ImportSource
+			if len(args) == 0 {
+				s, err := lifecycle.SpoolFromReader(os.Stdin)
+				if err != nil {
+					return err
+				}
+				source = s
+			} else {
+				input, err := os.Open(args[0])
+				if err != nil {
+					return fmt.Errorf("open import archive: %w", err)
+				}
+				s, err := lifecycle.SpoolImport(input)
+				_ = input.Close()
+				if err != nil {
+					return err
+				}
+				source = s
 			}
 			defer source.Close()
+			// Apply --name override before lifecycle.Import
+			if nameOverride != "" {
+				if err := create.ValidateName(nameOverride); err != nil {
+					return err
+				}
+				source.Inspection.RootName = nameOverride
+			}
 			name := source.Inspection.RootName
 			stateRoot, root, err := mutationRoots()
 			if err != nil {
@@ -40,12 +74,15 @@ func newImportCommand() *cobra.Command {
 				return err
 			}
 			defer locks.Unlock()
-			changed, err := lifecycle.SourcePathChanged(source.SourcePath, source)
-			if err != nil {
-				return fmt.Errorf("recheck import archive identity: %w", err)
-			}
-			if changed {
-				return errors.New("import archive changed between validation and lock acquisition")
+			// Skip SourcePathChanged for stdin (empty SourcePath)
+			if source.SourcePath != "" {
+				changed, err := lifecycle.SourcePathChanged(source.SourcePath, source)
+				if err != nil {
+					return fmt.Errorf("recheck import archive identity: %w", err)
+				}
+				if changed {
+					return errors.New("import archive changed between validation and lock acquisition")
+				}
 			}
 			host, err := newPinnedHost()
 			if err != nil {
@@ -61,5 +98,6 @@ func newImportCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&force, "force", "f", false, "replace an existing environment")
+	cmd.Flags().StringVar(&nameOverride, "name", "", "override environment name on import")
 	return cmd
 }

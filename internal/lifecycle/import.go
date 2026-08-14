@@ -30,6 +30,50 @@ type ImportSource struct {
 	FileID      FileIdentity
 }
 
+// SpoolFromReader copies an io.Reader (e.g. stdin pipe) to a private
+// temporary file and validates the archive. It is identical to SpoolImport
+// except that it accepts any io.Reader and sets SourcePath to "" (empty
+// string sentinel) so the caller can skip SourcePathChanged.
+func SpoolFromReader(r io.Reader) (*ImportSource, error) {
+	if r == nil {
+		return nil, errors.New("import archive is required")
+	}
+	spool, err := os.CreateTemp("", ".dcontext-import-*.spool")
+	if err != nil {
+		return nil, fmt.Errorf("create immutable import spool: %w", err)
+	}
+	remove := true
+	defer func() {
+		if remove {
+			_ = spool.Close()
+			_ = os.Remove(spool.Name())
+		}
+	}()
+	if _, err := io.Copy(spool, r); err != nil {
+		return nil, fmt.Errorf("copy import archive: %w", err)
+	}
+	if err := spool.Sync(); err != nil {
+		return nil, fmt.Errorf("sync immutable import spool: %w", err)
+	}
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	inspection, err := archive.Inspect(spool)
+	if err != nil {
+		return nil, err
+	}
+	hash, err := hashSeekable(spool)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	remove = false
+	// SourcePath: empty string signals stdin — SourcePathChanged will be skipped
+	return &ImportSource{File: spool, Inspection: inspection, ArchiveHash: hash, SourcePath: ""}, nil
+}
+
 type FileIdentity struct {
 	Device  uint64
 	Inode   uint64
