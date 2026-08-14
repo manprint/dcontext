@@ -26,6 +26,7 @@ REMOTE_ARCHIVE="${RCLONE_DATA}/${ENV}.tar.zst"
 
 assert_work_only "${RCLONE_DIR}" "${ID} rclone directory"
 assert_work_only "${ARCHIVE}" "${ID} archive"
+[ "${ENV}" != "${IMPORTED_ENV}" ] || fail "${ID}" "source/import names collided"
 register_owned_fixture \
   container "${CN}" \
   container "${IMPORTED_CN}" \
@@ -50,6 +51,8 @@ docker_default create --name "${RCLONE_CONTAINER}" \
   >/dev/null || fail "${ID}" "create rclone container"
 docker_default start "${RCLONE_CONTAINER}" >/dev/null || fail "${ID}" "start rclone container"
 docker_default exec "${RCLONE_CONTAINER}" rclone version >/dev/null || fail "${ID}" "verify pinned rclone startup"
+rclone_image_id="$(docker_default inspect "${RCLONE_CONTAINER}" --format '{{.Image}}')"
+[ -n "${rclone_image_id}" ] || fail "${ID}" "rclone image identity missing"
 rclone_exec() {
   docker_default exec "${RCLONE_CONTAINER}" rclone --config /config/rclone/rclone.conf "$@"
 }
