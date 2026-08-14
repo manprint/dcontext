@@ -11,7 +11,7 @@
 
 - [x] **Phase 5: Import Streaming** - Name override and stdin import for pipe composition (completed 2026-08-14)
   - [x] 05-01-PLAN.md — SpoolFromReader + cobra stdin/--name wiring + unit tests
-- [x] **Phase 6: Stdout Export** - Export to stdout with stderr-only diagnostics (completed 2026-08-14)
+- [x] **Phase 6: Stdout Export** - Export to stdout with stderr-only diagnostics (completed 2026-08-15)
 
 ---
 
@@ -55,7 +55,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 5. Import Streaming | 1/1 | Complete    | 2026-08-14 |
-| 6. Stdout Export | 2/2 | In Progress|  |
+| 6. Stdout Export | 2/2 | Complete    | 2026-08-15 |
 
 ### Phase 7: dockerized rclone stdin/stdout UAT
 
