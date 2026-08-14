@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,6 +142,201 @@ func TestPackRejectsChangedSourceIdentityBeforeOutput(t *testing.T) {
 	}
 }
 
+func TestRoundTripPreservesAbsoluteSymlinkTarget(t *testing.T) {
+	source := t.TempDir()
+	writeEnvFixture(t, source, "alpha")
+	// Busybox-style rootfs symlink: absolute target inside the environment
+	// root, e.g. /bin/sh -> /bin/busybox in an OCI image layer stored under
+	// the dind data directory.
+	if err := os.Symlink("/bin/busybox", filepath.Join(source, "sh-link")); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := CaptureSourceIdentity(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if err := Pack(source, "alpha", identity, &archive); err != nil {
+		t.Fatalf("pack with absolute symlink target: %v", err)
+	}
+	inspection, err := Inspect(bytes.NewReader(archive.Bytes()))
+	if err != nil {
+		t.Fatalf("inspect archive with absolute symlink target: %v", err)
+	}
+	if inspection.RootName != "alpha" {
+		t.Fatalf("root name = %q", inspection.RootName)
+	}
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := Extract(bytes.NewReader(archive.Bytes()), stage, NewStatfsSpaceChecker()); err != nil {
+		t.Fatalf("extract archive with absolute symlink target: %v", err)
+	}
+	link, err := os.Readlink(filepath.Join(stage, "sh-link"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link != "/bin/busybox" {
+		t.Fatalf("absolute symlink target = %q, want /bin/busybox", link)
+	}
+}
+
+func TestInspectRejectsUnsafeSymlinkTargets(t *testing.T) {
+	tests := []struct {
+		name     string
+		linkname string
+	}{
+		{name: "empty", linkname: ""},
+		{name: "relative-escape", linkname: "../../escape"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := Inspect(symlinkArchive(t, tt.linkname)); err == nil {
+				t.Fatalf("expected rejection of link target %q", tt.linkname)
+			}
+		})
+	}
+}
+
+func TestInspectAcceptsRootfsAnchoredAbsoluteSymlinkTargets(t *testing.T) {
+	// Absolute targets — canonical or not — resolve inside the container
+	// rootfs and are created verbatim on extraction (never followed), so
+	// every spelling is safe. This includes real OCI/deb rootfs content:
+	// busybox /bin/sh -> /bin/busybox and Debian /etc/localtime ->
+	// /usr/share/zoneinfo//UTC.
+	for _, target := range []string{"/bin/busybox", "/usr/share/zoneinfo//UTC", "/bin/../etc"} {
+		if _, err := Inspect(symlinkArchive(t, target)); err != nil {
+			t.Fatalf("absolute rootfs-anchored target %q rejected: %v", target, err)
+		}
+	}
+}
+
+func TestValidateLinkRejectsMalformedTargets(t *testing.T) {
+	// NUL and empty targets cannot be expressed through a real filesystem or
+	// the tar writer, so validateLink is exercised directly. A valid target
+	// must still pass.
+	for _, target := range []string{"", "/bin/evil\x00"} {
+		if err := validateLink("alpha/link", target, "alpha", false); err == nil {
+			t.Fatalf("expected rejection of link target %q", target)
+		}
+	}
+	if err := validateLink("alpha/link", "/bin/busybox", "alpha", false); err != nil {
+		t.Fatalf("absolute rootfs-anchored target rejected: %v", err)
+	}
+	if err := validateLink("alpha/link", "payload", "alpha", false); err != nil {
+		t.Fatalf("relative in-root target rejected: %v", err)
+	}
+}
+
+func TestPackRejectsRelativeEscapingSymlinkTarget(t *testing.T) {
+	source := t.TempDir()
+	writeEnvFixture(t, source, "alpha")
+	if err := os.Symlink("../../escape", filepath.Join(source, "escape-link")); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := CaptureSourceIdentity(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err = Pack(source, "alpha", identity, &out)
+	if err == nil || err.Error() != "archive invalid: link target escapes root" {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestRoundTripPreservesSetgidStickyDirMode(t *testing.T) {
+	source := t.TempDir()
+	writeEnvFixture(t, source, "alpha")
+	// postgres runtime dirs are drwxrwsr-t (setgid+sticky). The old mode
+	// encoding OR-ed Go's internal FileMode bits (1<<22|1<<20) into the tar
+	// header, producing Mode=5243389 which PAX rejects.
+	dir := filepath.Join(source, "pgdata")
+	if err := os.Mkdir(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, os.ModeSetgid|os.ModeSticky|0o775); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := CaptureSourceIdentity(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if err := Pack(source, "alpha", identity, &archive); err != nil {
+		t.Fatalf("pack dir with setgid+sticky mode: %v", err)
+	}
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := Extract(bytes.NewReader(archive.Bytes()), stage, NewStatfsSpaceChecker()); err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	info, err := os.Lstat(filepath.Join(stage, "pgdata"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := os.ModeDir | os.ModeSetgid | os.ModeSticky | 0o775
+	if got := info.Mode(); got != want {
+		t.Fatalf("mode = %v, want %v", got, want)
+	}
+}
+
+func TestPackSkipsSpecialFilesInSourceTree(t *testing.T) {
+	source := t.TempDir()
+	writeEnvFixture(t, source, "alpha")
+	// Runtime artifacts of the dind storage: a FIFO and a unix socket are
+	// the unprivileged equivalents of the block/char devices docker's
+	// overlayfs and volume layers leave behind. Pack must skip them, not
+	// fail the export.
+	fifo := filepath.Join(source, "runtime-fifo")
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Skipf("mkfifo unavailable: %v", err)
+	}
+	sockPath := filepath.Join(source, "runtime.sock")
+	l, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+
+	identity, err := CaptureSourceIdentity(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if err := Pack(source, "alpha", identity, &archive); err != nil {
+		t.Fatalf("pack with special files in tree: %v", err)
+	}
+
+	// Special files must not appear in the archive.
+	dec, err := zstd.NewReader(bytes.NewReader(archive.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	tr := tar.NewReader(dec)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Name == "alpha/runtime-fifo" || h.Name == "alpha/runtime.sock" {
+			t.Fatalf("special file %q was archived", h.Name)
+		}
+	}
+
+	// Round-trip still works: special files are simply absent on extract.
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := Extract(bytes.NewReader(archive.Bytes()), stage, NewStatfsSpaceChecker()); err != nil {
+		t.Fatalf("extract: %v", err)
+	}
+	for _, name := range []string{"runtime-fifo", "runtime.sock"} {
+		if _, err := os.Lstat(filepath.Join(stage, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s present after extract (err=%v), want absent", name, err)
+		}
+	}
+}
+
 func writeEnvFixture(t *testing.T, dir, name string) {
 	t.Helper()
 	env := registry.Env{SchemaVersion: registry.EnvSchemaVersion, Name: name, Version: "29.7.2", CreatedAt: time.Unix(10, 123456789), Status: "stopped"}
@@ -224,6 +420,29 @@ func paxArchiveWithEnv(t *testing.T, records map[string]string) []byte {
 		t.Fatal(err)
 	}
 	return zstdBytes(t, buf.Bytes())
+}
+
+func symlinkArchive(t *testing.T, linkname string) io.Reader {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	if err := tw.WriteHeader(&tar.Header{Name: "alpha/", Mode: 0o755, Typeflag: tar.TypeDir, Format: tar.FormatPAX}); err != nil {
+		t.Fatal(err)
+	}
+	env := []byte(`{"schemaVersion":"1","name":"alpha"}`)
+	if err := tw.WriteHeader(&tar.Header{Name: "alpha/env.json", Mode: 0o600, Typeflag: tar.TypeReg, Format: tar.FormatPAX, Size: int64(len(env))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(env); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "alpha/sh-link", Mode: 0o777, Typeflag: tar.TypeSymlink, Format: tar.FormatPAX, Linkname: linkname}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return zstdReader(t, buf.Bytes())
 }
 
 func zstdBytes(t *testing.T, input []byte) []byte {

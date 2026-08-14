@@ -203,7 +203,12 @@ func Pack(sourceDir, rootName string, expected SourceIdentity, out io.Writer) er
 			return err
 		}
 		if !info.Mode().IsRegular() && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
-			return ErrArchiveType
+			// Special files (device nodes, sockets, FIFOs) inside the dind
+			// storage are runtime artifacts — docker's volumes backing block
+			// device and containerd overlayfs work entries — not portable
+			// environment content. The dind daemon recreates them on the
+			// next start, so skip them instead of failing the whole export.
+			return nil
 		}
 		rel, err := filepath.Rel(sourceDir, current)
 		if err != nil {
@@ -275,9 +280,23 @@ func headerFor(name, archiveName string, info os.FileInfo, hardlink *string) (*t
 	if err != nil {
 		return nil, err
 	}
+	// Convert the Go FileMode special bits (1<<20/1<<22/1<<23) to the
+	// syscall sticky/setgid/setuid bits (0o1000/0o2000/0o4000) expected in
+	// tar headers. OR-ing the raw Go bits in would produce modes like
+	// 5243389 that PAX cannot encode (e.g. postgres' drwxrwsr-t data dirs).
+	mode := int64(info.Mode().Perm())
+	if info.Mode()&os.ModeSetuid != 0 {
+		mode |= 0o4000
+	}
+	if info.Mode()&os.ModeSetgid != 0 {
+		mode |= 0o2000
+	}
+	if info.Mode()&os.ModeSticky != 0 {
+		mode |= 0o1000
+	}
 	h := &tar.Header{
 		Name:       archiveName,
-		Mode:       int64(info.Mode().Perm() | info.Mode()&os.ModeSetuid | info.Mode()&os.ModeSetgid | info.Mode()&os.ModeSticky),
+		Mode:       mode,
 		Size:       info.Size(),
 		ModTime:    info.ModTime(),
 		Format:     tar.FormatPAX,
@@ -495,9 +514,21 @@ func parentArchivePath(name, root string) string {
 	return parent + "/"
 }
 
+// validateLink rejects symlink targets that could escape the environment
+// root. Relative targets must stay beneath root (linkTarget). Absolute
+// targets are rootfs-anchored: the environment tree is consumed as a
+// container root (the dind data directory), so /bin/busybox resolves inside
+// the rootfs exactly as in an OCI image layer. Extraction creates symlinks
+// verbatim and never follows them (os.Root + the ancestor-symlink check), so
+// an absolute target cannot escape the stage root — non-canonical spellings
+// like /usr/share/zoneinfo//UTC (a real Debian /etc/localtime target) are
+// equally rootfs-anchored and safe.
 func validateLink(name, target, root string, hard bool) error {
-	if target == "" || path.IsAbs(target) || strings.ContainsRune(target, '\x00') {
+	if target == "" || strings.ContainsRune(target, '\x00') {
 		return fmt.Errorf("archive invalid: unsafe link target %q", target)
+	}
+	if path.IsAbs(target) {
+		return nil
 	}
 	_, err := linkTarget(name, target, root)
 	if err != nil {
@@ -782,7 +813,20 @@ func applyMetadata(name string, h *tar.Header) error {
 		return err
 	}
 	if h.Typeflag != tar.TypeSymlink {
-		if err := os.Chmod(name, os.FileMode(h.Mode)&0o7777); err != nil {
+		// Convert syscall-style tar mode bits (0o4000/0o2000/0o1000) to Go
+		// FileMode bits (1<<23/1<<22/1<<20) — os.Chmod only understands the
+		// latter and would otherwise drop setuid/setgid/sticky.
+		mode := os.FileMode(h.Mode) & os.ModePerm
+		if h.Mode&0o4000 != 0 {
+			mode |= os.ModeSetuid
+		}
+		if h.Mode&0o2000 != 0 {
+			mode |= os.ModeSetgid
+		}
+		if h.Mode&0o1000 != 0 {
+			mode |= os.ModeSticky
+		}
+		if err := os.Chmod(name, mode); err != nil {
 			return metadataUnsupported(fmt.Sprintf("mode %q: %v", name, err))
 		}
 	}
