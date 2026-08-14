@@ -15,7 +15,7 @@ affects: [phase verification, milestone ship gate]
 actuals:
   tokens: 26000
   tasks: 3
-  commits: 3
+  commits: 5
 tech-stack:
   added: []
   patterns:
@@ -152,7 +152,7 @@ status: complete
 
 The implementation was committed atomically because shared harness, runner contract, production helper path, and five scenarios form one executable gate.
 
-**Plan metadata:** `6846774`, `a6bda8c` (docs/state/roadmap closeout).
+**Plan metadata:** `6846774`, `a6bda8c`, `3686bdd`, and final summary metric correction commit.
 
 ## Verification Results
 
