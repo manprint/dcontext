@@ -19,7 +19,7 @@ affects: [phase-04-verification, LIFE-01, STATE-02]
 actuals:
   tokens: 197
   tasks: 2
-  commits: 15
+  commits: 17
 
 tech-stack:
   added: []
@@ -140,7 +140,7 @@ status: complete
 1. **Task 1: Give create shared global acquisition and durable port handoff** — `c193cc8` (feat)
 2. **Task 2: Make t-12 observable, failure-safe, and repeatable** — `20d523d` (test), `d176f40` (test), `ebc3f70` (fix), `628c97d` (fix)
 
-**Plan metadata:** `ba01e96`, `b22973f`, `ebe9d60`, `7dfddf9`, `a849419`, `045650c`, `426d323`, `96b96cd`.
+**Plan metadata:** `ba01e96`, `b22973f`, `ebe9d60`, `7dfddf9`, `a849419`, `045650c`, `426d323`, `96b96cd`, `2dfccdb`, `05bc54f`, `cbe7fc3`.
 
 ## Verification Results
 
