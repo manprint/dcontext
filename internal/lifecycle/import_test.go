@@ -232,6 +232,28 @@ func TestImportImageMismatchLeavesOldResourcesUntouched(t *testing.T) {
 	}
 }
 
+func TestForceImportSwitchesAwayBeforeOldRemoval(t *testing.T) {
+	clearLifecycleEnv(t)
+	source := validImportSource(t, "demo")
+	defer source.Close()
+	root := t.TempDir()
+	exportEnv(t, root, "demo", registry.Env{Name: "demo", SchemaVersion: registry.EnvSchemaVersion, Status: "stopped", PreviousContext: "default"})
+	host := &importHostFake{lifecycleHostFake: lifecycleHostFake{state: dockerops.ContainerState{Exists: true, Running: false}}, available: true, images: []dockerops.ImageState{{Exists: true, ID: "image", CanonicalTag: "docker:29.7.2-dind", RepoDigests: []string{"docker@sha256:good"}, Available: true}}}
+	ctxOps := &importCtxFake{lifecycleContextFake: lifecycleContextFake{current: "dcontext-demo", useErr: map[string]error{}}}
+	ctxOps.exists = true
+	ctxOps.createErr = errors.New("new context")
+	err := Import(context.Background(), root, source, true, RunOptions{Host: host, Ctx: ctxOps, Extractor: &importExtractorFake{}, Space: permissiveSpaceChecker{}})
+	if err == nil || !strings.Contains(err.Error(), "new context") {
+		t.Fatalf("expected forced context failure, got %v", err)
+	}
+	if len(ctxOps.useCalls) == 0 || ctxOps.useCalls[0] != "default" {
+		t.Fatalf("target context was not switched away first: %v", ctxOps.useCalls)
+	}
+	if len(host.removeCalls) != 1 || host.removeCalls[0] != "dcontext-demo" {
+		t.Fatalf("old container removal should follow switch-away: %v", host.removeCalls)
+	}
+}
+
 func TestSourcePathReplacementDoesNotChangeSpoolBytes(t *testing.T) {
 	source := validImportSource(t, "demo")
 	defer source.Close()
