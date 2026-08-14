@@ -10,6 +10,7 @@
 ## Phases
 
 - [ ] **Phase 5: Import Streaming** - Name override and stdin import for pipe composition
+  - [ ] 05-01-PLAN.md — SpoolFromReader + cobra stdin/--name wiring + unit tests
 - [ ] **Phase 6: Stdout Export** - Export to stdout with stderr-only diagnostics
 - [ ] **Phase 7: Dockerized rclone UAT** - End-to-end round-trip integration testing
 
@@ -26,7 +27,9 @@
   2. User can import from stdin via pipe (e.g., `rclone cat backup.tar.zst | docker dcontext import`)
   3. Import from stdin buffers to temp file for archive validation (non-seekable reader support)
   4. Import detects TTY on stdin and warns user instead of hanging
-**Plans**: TBD
+**Plans:** 1 plan
+Plans:
+- [ ] 05-01-PLAN.md — SpoolFromReader + stdin detection + --name override + unit tests
 
 ### Phase 6: Stdout Export
 **Goal:** User can export environment archive to stdout for piping to remote storage
@@ -55,7 +58,7 @@
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 5. Import Streaming | 0/2 | Not started | - |
+| 5. Import Streaming | 0/1 | Not started | - |
 | 6. Stdout Export | 0/2 | Not started | - |
 | 7. Dockerized rclone UAT | 0/2 | Not started | - |
 
