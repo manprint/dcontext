@@ -96,15 +96,87 @@ root_clean() {
   done
 }
 
-# cleanup removes the whole WORK dir, INCLUDING root-owned content (dind
-# writes) via the root helper — so even FAIL paths leave the host clean.
-cleanup() {
+# Registered fixture ownership is exact and opt-in. Registration refuses names
+# that already exist and root paths outside WORK, so EXIT cleanup never broadens
+# into a runner-wide Docker or filesystem deletion fallback.
+OWNED_FIXTURE_CONTAINERS=()
+OWNED_FIXTURE_CONTEXTS=()
+OWNED_FIXTURE_ROOT_DATA=()
+
+register_owned_fixture() {
+  local kind name resolved work_root
+  work_root="$(realpath -m -- "${WORK}")"
+  local -a new_containers=() new_contexts=() new_root_data=()
+  while [ "$#" -gt 0 ]; do
+    [ "$#" -ge 2 ] || { echo "FAIL owned-fixture: incomplete registration" >&2; exit 1; }
+    kind="$1"
+    name="$2"
+    shift 2
+    case "${kind}" in
+      container)
+        docker_default inspect "${name}" >/dev/null 2>&1 && { echo "FAIL owned-fixture: container already exists: ${name}" >&2; exit 1; }
+        new_containers+=("${name}")
+        ;;
+      context)
+        docker_default context inspect "${name}" >/dev/null 2>&1 && { echo "FAIL owned-fixture: context already exists: ${name}" >&2; exit 1; }
+        new_contexts+=("${name}")
+        ;;
+      root_data)
+        resolved="$(realpath -m -- "${name}")"
+        case "${resolved}" in
+          "${work_root}"|"${work_root}"/*) ;;
+          *) echo "FAIL owned-fixture: root path escapes WORK: ${name}" >&2; exit 1 ;;
+        esac
+        [ ! -e "${name}" ] && [ ! -L "${name}" ] || { echo "FAIL owned-fixture: root path already exists: ${name}" >&2; exit 1; }
+        new_root_data+=("${name}")
+        ;;
+      *) echo "FAIL owned-fixture: unknown registration kind: ${kind}" >&2; exit 1 ;;
+    esac
+  done
+  OWNED_FIXTURE_CONTAINERS+=("${new_containers[@]}")
+  OWNED_FIXTURE_CONTEXTS+=("${new_contexts[@]}")
+  OWNED_FIXTURE_ROOT_DATA+=("${new_root_data[@]}")
+}
+
+unregister_owned_fixture() {
+  OWNED_FIXTURE_CONTAINERS=()
+  OWNED_FIXTURE_CONTEXTS=()
+  OWNED_FIXTURE_ROOT_DATA=()
+}
+
+cleanup_marker() {
+  [ -n "${UAT_CLEANUP_TRACE:-}" ] || return 0
+  printf '%s\n' "$1" >>"${UAT_CLEANUP_TRACE}" 2>/dev/null || true
+}
+
+cleanup_owned_fixture() {
+  local rc=$? name
+  docker context use default >/dev/null 2>&1 || true
+
+  for name in "${OWNED_FIXTURE_CONTAINERS[@]}"; do
+    cleanup_marker container
+    docker_default rm -f "${name}" >/dev/null 2>&1 || true
+  done
+  for name in "${OWNED_FIXTURE_CONTEXTS[@]}"; do
+    cleanup_marker context
+    docker_default context rm -f "${name}" >/dev/null 2>&1 || true
+  done
+  for name in "${OWNED_FIXTURE_ROOT_DATA[@]}"; do
+    cleanup_marker root-data
+    root_clean "${name}" >/dev/null 2>&1 || true
+  done
+
+  cleanup_marker generic-work
+  # cleanup removes the whole WORK dir, INCLUDING root-owned content (dind
+  # writes) via the root helper — so even FAIL paths leave the host clean.
   if [ "${UAT_KEEP_WORK:-0}" = "1" ]; then
     docker context use default >/dev/null 2>&1 || true
-    return
+    exit "${rc}"
   fi
   docker context use default >/dev/null 2>&1 || true
   docker_default run --rm -v "${WORK}:/work" alpine rm -rf /work >/dev/null 2>&1 || true
   rm -rf "${WORK}"
+  exit "${rc}"
 }
-trap cleanup EXIT
+
+trap cleanup_owned_fixture EXIT

@@ -19,8 +19,7 @@ if [ "${UAT_CLEANUP_PROBE_CHILD:-0}" = "1" ]; then
   docker_default context create "${OWNED_CONTEXT}" --docker "host=unix:///var/run/docker.sock" >/dev/null
   docker_default run --rm --user 0:0 -v "${WORK}:/work" alpine sh -c \
     'mkdir -p /work/owned-root-data; printf owned > /work/owned-root-data/root-owned; chown -R 0:0 /work/owned-root-data' >/dev/null
-  assert_eq forced assertion "${ID} deliberate failure"
-  exit 0
+  fail "${ID}" "deliberate assertion failure"
 fi
 
 set -e

@@ -2,6 +2,7 @@
 # t-25: force import current-context switch-away and rollback after readiness
 # failure caused by a WORK-owned loopback port holder.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ID=t-25-import-force-rollback
 need_daemon "${ID}"
 need_jq "${ID}"
@@ -12,6 +13,8 @@ CN="dcontext-${ENV}"
 ENV_DIR="${HOME}/.dcontext/environments/${ENV}"
 ARCHIVE=""
 FAULT_ARCHIVE=""
+
+register_owned_fixture container "${CN}" context "${CN}" root_data "${ENV_DIR}"
 
 docker dcontext create "${ENV}" >/dev/null 2>&1 || fail "${ID}" "create old fixture"
 docker dcontext deactivate "${ENV}" >/dev/null 2>&1 || fail "${ID}" "stop old fixture"
@@ -53,7 +56,10 @@ assert_work_only "${FAULT_ARCHIVE}" "${ID}"
 
 docker dcontext activate "${ENV}" >/dev/null 2>&1 || fail "${ID}" "activate current target"
 port="$(jq -r .port "${ENV_DIR}/env.json")"
-old_config="$(docker_default inspect "${CN}" --format '{{.Config.Image}}|{{.HostConfig.Privileged}}|{{.HostConfig.NetworkMode}}|{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}')"
+old_image="$(docker_default inspect "${CN}" --format '{{.Config.Image}}')"
+old_privileged="$(docker_default inspect "${CN}" --format '{{.HostConfig.Privileged}}')"
+old_network="$(docker_default inspect "${CN}" --format '{{.HostConfig.NetworkMode}}')"
+old_mounts="$(docker_default inspect "${CN}" --format '{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}')"
 docker --context default stop "${CN}" >/dev/null 2>&1 || fail "${ID}" "stop old target while retaining current context"
 jq '.status = "stopped"' "${ENV_DIR}/env.json" >"${WORK}/env.json.tmp" && mv "${WORK}/env.json.tmp" "${ENV_DIR}/env.json"
 old_env_state="$(sha256sum "${ENV_DIR}/env.json" | cut -d' ' -f1)"
@@ -91,7 +97,13 @@ after_env_state="$(sha256sum "${ENV_DIR}/env.json" | cut -d' ' -f1)"
 assert_eq "${after_env_state}" "${old_env_state}" "${ID} old env.json rollback"
 assert_eq "$(docker context show)" "${CN}" "${ID} current context rollback"
 assert_eq "$(docker_default inspect "${CN}" --format '{{.State.Running}}')" "false" "${ID} old container stopped rollback"
-assert_eq "$(docker_default inspect "${CN}" --format '{{.Config.Image}}|{{.HostConfig.Privileged}}|{{.HostConfig.NetworkMode}}|{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}')" "${old_config}" "${ID} container rollback config"
+assert_eq "$(docker_default inspect "${CN}" --format '{{.Config.Image}}')" "${old_image}" "${ID} container rollback image"
+assert_eq "$(docker_default inspect "${CN}" --format '{{.HostConfig.Privileged}}')" "${old_privileged}" "${ID} container rollback privileged"
+assert_eq "$(docker_default inspect "${CN}" --format '{{.HostConfig.NetworkMode}}')" "${old_network}" "${ID} container rollback network"
+after_mounts="$(docker_default inspect "${CN}" --format '{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}')"
+if ! python3 "${SCRIPT_DIR}/t25_mount_comparator.py" "${old_mounts}" "${after_mounts}"; then
+  fail "${ID}" "container rollback mount source/destination pairs"
+fi
 assert_eq "$(jq -r .status "${ENV_DIR}/env.json")" "stopped" "${ID} env state rollback"
 docker_default context ls --format '{{.Name}}' | grep -qx "${CN}" || fail "${ID}" "old context missing after rollback"
 
@@ -100,6 +112,7 @@ find "${WORK}" -maxdepth 1 -type f -name '*import*' -o -name '*backup*' | grep -
 docker_default ps -a --filter name=dcontext- --format '{{.Names}}' | grep -q '^dcontext-.*helper' && fail "${ID}" "helper container residue"
 
 docker dcontext remove "${ENV}" --force >/dev/null 2>&1 || fail "${ID}" "cleanup rollback fixture"
+unregister_owned_fixture
 rm -f "${ARCHIVE}" "${FAULT_ARCHIVE}" "${holder_ready}" "${WORK}/force.stdout" "${WORK}/force.stderr"
 assert_no_work_residue "${ID}"
 pass "${ID}"
