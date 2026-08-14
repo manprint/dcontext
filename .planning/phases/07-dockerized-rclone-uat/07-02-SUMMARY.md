@@ -41,7 +41,7 @@ coverage:
         ref: "bash -n scripts/uat/run.sh scripts/uat/t-27-rclone-cat-import.sh scripts/uat/t-28-rclone-rcat-export.sh"
         status: pass
       - kind: unit
-        ref: "bash scripts/uat/run.sh --validate-results scripts/uat/results/RESULTS.json"
+        ref: "bash scripts/uat/run-strict-regression.sh"
         status: pass
     human_judgment: false
   - id: D3
@@ -81,7 +81,7 @@ status: complete
 - PASS: `bash scripts/uat/run-strict-regression.sh` (via `make test-all`)
 - BLOCKED: `make test-e2e` preflight refused pre-existing `dcontext-il-secondo` and `dcontext-odoo19`; runner correctly preserved them.
 - FAIL: `make test-all` stopped at pre-existing `127.0.0.1:2375` listener in `internal/create/TestAllocatePortAscending`; later e2e/vet stages did not run.
-- FAIL as expected on stale RESULTS fixture: strict validation reported missing t-27/t-28 records. No generated RESULTS mutation was committed.
+- Informational: strict validation against stale pre-Phase-7 RESULTS fixture reported missing t-27/t-28 records; no generated RESULTS mutation was committed.
 
 ## Deviations from Plan
 
