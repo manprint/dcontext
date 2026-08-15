@@ -75,4 +75,37 @@
 
 | Requirement | Phase | Verification | Status |
 |---|---|---|---|
-| *(empty until v1.2 planning and execution assign phase plans)* | | | |
+| LOG-01 | Phase 8 | TBD | Pending |
+| LOG-02 | Phase 8 | TBD | Pending |
+| LOG-03 | Phase 8 | TBD | Pending |
+| LOG-04 | Phase 8 | TBD | Pending |
+| LOG-05 | Phase 8 | TBD | Pending |
+| LOG-06 | Phase 8 | TBD | Pending |
+| LOG-07 | Phase 8 | TBD | Pending |
+| LOG-08 | Phase 8 | TBD | Pending |
+| CMD-01 | Phase 9 | TBD | Pending |
+| CMD-02 | Phase 9 | TBD | Pending |
+| CMD-03 | Phase 9 | TBD | Pending |
+| CMD-04 | Phase 9 | TBD | Pending |
+| CMD-05 | Phase 9 | TBD | Pending |
+| STR-01 | Phase 9 | TBD | Pending |
+| STR-02 | Phase 9 | TBD | Pending |
+| STR-03 | Phase 9 | TBD | Pending |
+| STR-04 | Phase 9 | TBD | Pending |
+| STR-05 | Phase 10 | TBD | Pending |
+| STR-06 | Phase 9 | TBD | Pending |
+| HLP-01 | Phase 10 | TBD | Pending |
+| HLP-02 | Phase 10 | TBD | Pending |
+| HLP-03 | Phase 10 | TBD | Pending |
+| HLP-04 | Phase 10 | TBD | Pending |
+| HLP-05 | Phase 10 | TBD | Pending |
+| HLP-06 | Phase 10 | TBD | Pending |
+| HLP-07 | Phase 10 | TBD | Pending |
+| HLP-08 | Phase 10 | TBD | Pending |
+| TST-01 | Phase 10 | TBD | Pending |
+| TST-02 | Phase 10 | TBD | Pending |
+| TST-03 | Phase 10 | TBD | Pending |
+| TST-04 | Phase 10 | TBD | Pending |
+| TST-05 | Phase 10 | TBD | Pending |
+| DOC-01 | Phase 10 | TBD | Pending |
+| DOC-02 | Phase 10 | TBD | Pending |

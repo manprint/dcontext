@@ -3,10 +3,10 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: logging-helper
 status: Planning
-stopped_at: Requirements defined
+stopped_at: Roadmap created
 last_updated: "2026-08-15T00:00:00.000Z"
 last_activity: 2026-08-15
-last_activity_desc: v1.2 requirements captured; planning reset
+last_activity_desc: v1.2 roadmap created; 34/34 requirements mapped
 progress:
   total_phases: 3
   completed_phases: 0
@@ -25,14 +25,14 @@ Total Phases: 3
 
 **Core Value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
 
-**Current Focus:** Phase 08 — logging-contract-and-construction
+**Current Focus:** Phase 08 — logging-contract-and-configuration
 
 ## Current Position
 
 Phase: 08 — logging-contract-and-construction
 Plan: —
-Status: Planning
-Last activity: 2026-08-15 — v1.2 requirements captured
+Status: Ready to plan
+Last activity: 2026-08-15 — roadmap created; 34/34 requirements mapped
 
 ## Milestone Progress
 
@@ -69,6 +69,7 @@ Last activity: 2026-08-15 — v1.2 requirements captured
 - v1.2 phase numbering continues from v1.1 at Phase 8.
 - v1.2 uses invocation-scoped stdlib `log/slog` on stderr; helper mode remains protocol-only.
 - v1.2 help is declarative Cobra metadata and must not contact Docker or mutate state.
+- Roadmap groups contract/configuration, instrumentation/streams, and help/quality gates into Phases 8-10.
 
 ### Todos
 
@@ -86,11 +87,11 @@ Last activity: 2026-08-15 — v1.2 requirements captured
 ## Session Continuity
 
 **Last session:** 2026-08-14T23:36:35.035Z
-**Stopped at:** Completed 07-01-PLAN.md
+**Stopped at:** Created v1.2 roadmap and traceability
 **Resume file:** None
 
 **Last action:** Phase 6 canonical verification repaired; full `make test-all` passed
-**Next step:** Plan Phase 08 from `REQUIREMENTS.md`
+**Next step:** Plan Phase 08 from `ROADMAP.md`
 
 ## Operator Next Steps
 
