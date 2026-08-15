@@ -12,7 +12,7 @@ v1.2 adds invocation-scoped structured diagnostics, complete side-effect-free Co
 
 ## Phases
 
-- [ ] **Phase 8: Logging Contract and Configuration** - Establish scoped slog policy, routing, schema, precedence, and redaction.
+- [x] **Phase 8: Logging Contract and Configuration** - Establish scoped slog policy, routing, schema, precedence, and redaction.
 - [ ] **Phase 9: Application Instrumentation and Error Boundaries** - Add additive boundary events while preserving behavior and streams.
 - [ ] **Phase 10: Cobra Help and Automated Quality Gates** - Complete declarative help, isolate helper mode, and certify all contracts through tests and UAT.
 
@@ -56,6 +56,6 @@ v1.2 adds invocation-scoped structured diagnostics, complete side-effect-free Co
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 8. Logging Contract and Configuration | 0/TBD | Not started | - |
+| 8. Logging Contract and Configuration | 1/1 | Complete | 2026-08-15 |
 | 9. Application Instrumentation and Error Boundaries | 0/TBD | Not started | - |
 | 10. Cobra Help and Automated Quality Gates | 0/TBD | Not started | - |

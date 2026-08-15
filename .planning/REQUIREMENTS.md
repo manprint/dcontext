@@ -6,14 +6,14 @@
 
 ## Logging Contract
 
-- [ ] **LOG-01** Invocation creates one `log/slog` logger scoped to that process invocation; no package-global logger or `slog.SetDefault` is used.
-- [ ] **LOG-02** Logger writes only to the command diagnostic writer (`stderr`); it never writes to stdout, archive streams, or Docker plugin metadata output.
-- [ ] **LOG-03** Logging policy accepts only documented `debug`, `info`, `warn`, and `error` levels and rejects invalid values before command mutation.
-- [ ] **LOG-04** Logging format is deterministic and machine-readable JSON by default, with any supported alternative explicitly documented and tested.
-- [ ] **LOG-05** Logging configuration has one documented precedence order: command flag, environment variable when supported, then default; no dcontext config file is introduced.
-- [ ] **LOG-06** Log records expose stable low-cardinality fields for command/operation, environment when applicable, result, duration in milliseconds, and classified errors when applicable.
-- [ ] **LOG-07** Logs use allowlisted or redacted attributes and never contain credentials, TLS key/certificate contents, guarded environment values, Docker auth data, archive contents, or raw sensitive arguments.
-- [ ] **LOG-08** Logger construction accepts injected writers and is unit-testable without process-global state or timing-dependent assertions.
+- [x] **LOG-01** Invocation creates one `log/slog` logger scoped to that process invocation; no package-global logger or `slog.SetDefault` is used.
+- [x] **LOG-02** Logger writes only to the command diagnostic writer (`stderr`); it never writes to stdout, archive streams, or Docker plugin metadata output.
+- [x] **LOG-03** Logging policy accepts only documented `debug`, `info`, `warn`, and `error` levels and rejects invalid values before command mutation.
+- [x] **LOG-04** Logging format is deterministic and machine-readable JSON by default, with any supported alternative explicitly documented and tested.
+- [x] **LOG-05** Logging configuration has one documented precedence order: command flag, environment variable when supported, then default; no dcontext config file is introduced.
+- [x] **LOG-06** Log records expose stable low-cardinality fields for command/operation, environment when applicable, result, duration in milliseconds, and classified errors when applicable.
+- [x] **LOG-07** Logs use allowlisted or redacted attributes and never contain credentials, TLS key/certificate contents, guarded environment values, Docker auth data, archive contents, or raw sensitive arguments.
+- [x] **LOG-08** Logger construction accepts injected writers and is unit-testable without process-global state or timing-dependent assertions.
 
 ## Command Observability
 
@@ -75,14 +75,14 @@
 
 | Requirement | Phase | Verification | Status |
 |---|---|---|---|
-| LOG-01 | Phase 8 | TBD | Pending |
-| LOG-02 | Phase 8 | TBD | Pending |
-| LOG-03 | Phase 8 | TBD | Pending |
-| LOG-04 | Phase 8 | TBD | Pending |
-| LOG-05 | Phase 8 | TBD | Pending |
-| LOG-06 | Phase 8 | TBD | Pending |
-| LOG-07 | Phase 8 | TBD | Pending |
-| LOG-08 | Phase 8 | TBD | Pending |
+| LOG-01 | Phase 8 | 08-01 | Satisfied |
+| LOG-02 | Phase 8 | 08-01 | Satisfied |
+| LOG-03 | Phase 8 | 08-01 | Satisfied |
+| LOG-04 | Phase 8 | 08-01 | Satisfied |
+| LOG-05 | Phase 8 | 08-01 | Satisfied |
+| LOG-06 | Phase 8 | 08-01 | Satisfied |
+| LOG-07 | Phase 8 | 08-01 | Satisfied |
+| LOG-08 | Phase 8 | 08-01 | Satisfied |
 | CMD-01 | Phase 9 | TBD | Pending |
 | CMD-02 | Phase 9 | TBD | Pending |
 | CMD-03 | Phase 9 | TBD | Pending |
