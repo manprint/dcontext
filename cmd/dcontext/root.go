@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -41,5 +43,34 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newRemoveCommand())
 	root.AddCommand(newExportCommand())
 	root.AddCommand(newImportCommand())
+	for _, command := range root.Commands() {
+		instrumentCommand(command)
+	}
 	return root
+}
+
+func instrumentCommand(cmd *cobra.Command) {
+	run := cmd.RunE
+	if run == nil {
+		return
+	}
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		started := time.Now()
+		err := run(cmd, args)
+		result, level, class := "ok", slog.LevelInfo, ""
+		if err != nil {
+			result, level, class = "error", slog.LevelError, classifyCommandError(err)
+		}
+		environment := ""
+		if len(args) > 0 && args[0] != "" && cmd.Name() != "import" {
+			environment = args[0]
+		}
+		logging.Event(logging.FromContext(cmd.Context()), level, cmd.Name(), cmd.Name(), environment, result, time.Since(started).Milliseconds(), class)
+		return err
+	}
+}
+
+func classifyCommandError(err error) string {
+	_ = err
+	return "operation_failed"
 }

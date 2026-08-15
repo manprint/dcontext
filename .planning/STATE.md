@@ -3,17 +3,17 @@ gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: logging-helper
 status: In progress
-stopped_at: Phase 08 verified
+stopped_at: Phase 09 verified
 last_updated: "2026-08-15T00:00:00.000Z"
 last_activity: 2026-08-15
 last_activity_desc: v1.2 roadmap created; 34/34 requirements mapped
 progress:
   total_phases: 3
-  completed_phases: 1
-  total_plans: 1
-  completed_plans: 1
-  current_phase: 08
-  current_phase_name: logging-contract-and-construction
+  completed_phases: 2
+  total_plans: 2
+  completed_plans: 2
+  current_phase: 09
+  current_phase_name: application-instrumentation-and-error-boundaries
 ---
 
 Total Phases: 3
@@ -25,28 +25,28 @@ Total Phases: 3
 
 **Core Value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
 
-**Current Focus:** Phase 08 — logging-contract-and-configuration
+**Current Focus:** Phase 09 — application-instrumentation-and-error-boundaries
 
 ## Current Position
 
-Phase: 08 — logging-contract-and-construction
-Plan: —
+Phase: 09 — application-instrumentation-and-error-boundaries
+Plan: 01
 Status: Complete
-Last activity: 2026-08-15 — roadmap created; 34/34 requirements mapped
+Last activity: 2026-08-15 — boundary instrumentation and stream verification completed
 
 ## Milestone Progress
 
 | Phase | Status | Plans |
 |-------|--------|-------|
 | 8. Logging contract and construction | Not started | 0/0 |
-| 9. Command/orchestration instrumentation | Not started | 0/0 |
+| 9. Command/orchestration instrumentation | Complete | 1/1 |
 | 10. Helper isolation and help acceptance | Not started | 0/0 |
 
 ## Performance Metrics
 
-- Phases completed: 1/3
+- Phases completed: 2/3
 - Plans completed: 0/0
-- Requirements satisfied: 8/34
+- Requirements satisfied: 18/34
 
 **Per-Plan Metrics:**
 
@@ -91,11 +91,11 @@ Last activity: 2026-08-15 — roadmap created; 34/34 requirements mapped
 **Resume file:** None
 
 **Last action:** Phase 6 canonical verification repaired; full `make test-all` passed
-**Next step:** Discuss and plan Phase 09 from `ROADMAP.md`
+**Next step:** Discuss and plan Phase 10 from `ROADMAP.md`
 
 ## Operator Next Steps
 
-- Plan Phase 08 — logging contract and construction
+- Plan Phase 10 — Cobra help and automated quality gates
 
 ## Deferred Items
 

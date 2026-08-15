@@ -17,20 +17,20 @@
 
 ## Command Observability
 
-- [ ] **CMD-01** Lifecycle, list, import, and export command boundaries emit a start/completion or equivalent outcome event with operation context and duration.
-- [ ] **CMD-02** Failed operations emit one classified structured failure event at the owning command boundary without duplicating, suppressing, replacing, or altering the returned error.
-- [ ] **CMD-03** Logging remains additive: existing status messages, prompts, exit codes, argument validation, guards, locks, and error text remain behaviorally compatible by default.
-- [ ] **CMD-04** Internal orchestration receives logging only through explicit options or context seams where needed; archive, renderer, filesystem, and SDK internals do not emit per-file, per-row, or payload logs.
-- [ ] **CMD-05** Concurrent command invocations can use separate injected loggers without races or cross-invocation fields/output.
+- [x] **CMD-01** Lifecycle, list, import, and export command boundaries emit a start/completion or equivalent outcome event with operation context and duration.
+- [x] **CMD-02** Failed operations emit one classified structured failure event at the owning command boundary without duplicating, suppressing, replacing, or altering the returned error.
+- [x] **CMD-03** Logging remains additive: existing status messages, prompts, exit codes, argument validation, guards, locks, and error text remain behaviorally compatible by default.
+- [x] **CMD-04** Internal orchestration receives logging only through explicit options or context seams where needed; archive, renderer, filesystem, and SDK internals do not emit per-file, per-row, or payload logs.
+- [x] **CMD-05** Concurrent command invocations can use separate injected loggers without races or cross-invocation fields/output.
 
 ## Stream and Helper Safety
 
-- [ ] **STR-01** `list --format json` stdout remains exactly parseable as its existing JSON contract when logging is enabled.
-- [ ] **STR-02** `list --quiet` stdout remains exactly one environment name per line when logging is enabled.
-- [ ] **STR-03** `export --stdout` stdout remains a valid archive byte stream with no log, status, prompt, or other text bytes.
-- [ ] **STR-04** Import stdin remains data-only input; all logging and diagnostics remain on stderr.
+- [x] **STR-01** `list --format json` stdout remains exactly parseable as its existing JSON contract when logging is enabled.
+- [x] **STR-02** `list --quiet` stdout remains exactly one environment name per line when logging is enabled.
+- [x] **STR-03** `export --stdout` stdout remains a valid archive byte stream with no log, status, prompt, or other text bytes.
+- [x] **STR-04** Import stdin remains data-only input; all logging and diagnostics remain on stderr.
 - [ ] **STR-05** Hidden `--archive-helper` dispatch occurs before normal logger initialization and preserves its existing marker, archive, stdout, stderr, and exit-code protocol without structured logs.
-- [ ] **STR-06** Existing error and stream behavior is covered with separate stdout/stderr assertions, including successful and failing commands and broken-pipe handling.
+- [x] **STR-06** Existing error and stream behavior is covered with separate stdout/stderr assertions, including successful and failing commands and broken-pipe handling.
 
 ## Help Completeness
 
