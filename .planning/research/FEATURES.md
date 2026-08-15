@@ -1,154 +1,141 @@
-# Feature Research
+# Feature Landscape
 
-**Domain:** Docker CLI plugin stdin/stdout streaming for import/export
-**Researched:** 2026-08-14
-**Confidence:** HIGH
+**Domain:** Cobra-based Docker CLI plugin help completeness and black-box UAT
+**Researched:** 2026-08-15
+**Overall confidence:** HIGH
 
-## Feature Landscape
+## Scope and Current Command Surface
 
-### Table Stakes (Users Expect These)
+Root command is `dcontext`, exposed as Docker CLI plugin `docker dcontext`. Current
+first-level commands: `list`, `create <name>`, `activate <name>`,
+`deactivate <name>`, `remove <name>`, `export <name>`, and `import [file]`.
+No nested user-facing subcommands exist. Docker plugin framework supplies plugin
+metadata handling and Docker CLI global flag behavior; the Cobra root itself
+defines no persistent flags.
+
+Every user command has `Use`, `Short`, and argument validation. Only commands with
+meaningful options register flags:
+
+| Command | Arguments | Flags | Help-critical behavior |
+|---|---|---|---|
+| `list` | none | `--format table\|json`, `-q/--quiet` | JSON/quiet stdout is scriptable; daemon is avoided when registry empty |
+| `create` | exactly one name | none | creates TLS dind environment; validates name before mutation |
+| `activate` | exactly one name | none | switches Docker context; may stop conflicting port holder |
+| `deactivate` | exactly one name | none | returns to prior context |
+| `remove` | exactly one name | `-f/--force` | confirmation by default; force permits active/broken removal |
+| `export` | exactly one name | `--stdout` | stopped, non-current precondition; default file output or archive stdout |
+| `import` | zero or one file | `-f/--force`, `--name` | file or stdin; stdin must be piped; force replaces existing env |
+
+## Table Stakes
+
+Features users expect. Missing = CLI feels incomplete or unsafe.
 
 | Feature | Why Expected | Complexity | Notes |
-|---------|--------------|------------|-------|
-| Import from stdin | Unix pipe composition — `rclone cat \| dcontext import` | MEDIUM | Current SpoolImport requires seekable file; stdin is not seekable. Must adapt to buffer stdin to temp, then inspect. |
-| Export to stdout | Unix pipe composition — `dcontext export \| rclone rcat` | MEDIUM | Current Export writes to file path. Must add `--stdout` flag that writes tar.zstd to stdout instead. All status messages MUST go to stderr. |
-| `--name` flag on import | Rename environment on import without manual post-import | LOW | Override the RootName embedded in archive. Simple flag addition. |
+|---|---|---:|---|
+| Root `--help` and bare-command help | Discoverability entry point | Low | Root `RunE` calls `cmd.Help()`; verify output and zero side effects |
+| Command listing with accurate summaries | Users need know available lifecycle operations | Low | Existing short descriptions cover all seven commands |
+| Per-command `--help` | Explains syntax, flags, and argument shape | Low | Cobra auto-generates usage; needs black-box assertions for every command |
+| Accurate positional syntax | Prevents destructive/invalid invocation | Low | `Use` plus `ExactArgs`/custom import validation already present |
+| Flag documentation | Users must understand output and destructive modes | Low | Existing flag usage strings are useful but should be tested as contract |
+| Nested help traversal | Standard Cobra expectation (`cmd help`, `cmd --help`) | Low | No nested commands today; test all first-level paths and unknown-command behavior |
+| Global/help flag compatibility | Docker plugin must coexist with Docker CLI flags | Med | Validate `docker dcontext --help`, `docker --context ... dcontext --help`, and help output streams |
+| Side-effect-free help | Help must not contact Docker, mutate registry, prompt, or require env guard | Med | Especially important for commands whose `RunE` performs Docker operations; Cobra help should short-circuit |
+| Stable stdout/stderr contract | Scripts depend on clean output | Med | Help should have deterministic stream behavior; operational diagnostics remain stderr |
+| Examples for non-obvious workflows | Flags alone do not explain lifecycle preconditions | Low | Add examples/long text for export/import, stdin, `--stdout`, confirmation, and force |
+| Exit status contract | Automation needs distinguish success from invalid usage | Low | UAT should assert help success and invalid command/arg failures |
 
-### Differentiators (Competitive Advantage)
+## Useful Help Content
+
+Current `Short` text is intentionally terse, but several commands hide important
+operational facts. Recommended help improvements:
+
+- Root `Long`: explain that this is `docker dcontext`, each environment is a
+  private TLS-secured dind daemon, and state lives under `~/.dcontext`.
+- `list`: document `table` default, JSON schema stability, and `-q` precedence
+  over `--format`.
+- `create`: state name constraints, image pull/start cost, and that mutation
+  commands reject Docker override environment variables.
+- `activate`/`deactivate`: explain current-context semantics and port conflict
+  behavior.
+- `remove`: explicitly state confirmation, active/broken behavior, and that
+  `--force` is destructive.
+- `export`: state stopped/non-current preconditions, default output filename,
+  and `--stdout` piping use case; show `dcontext export demo --stdout > demo.tar.zst`.
+- `import`: show file and stdin forms, `--name`, `--force`, and terminal-stdin
+  rejection. Clarify archive name is used unless overridden.
+
+## UAT Coverage Needed for Help Milestone
+
+Existing UAT covers install/discovery, list formats, lifecycle, archive flows,
+guards, mutation safety, cleanup, and concurrency. It does **not** advertise a
+help-specific scenario in `docs/TESTING.md`; current scenario inventory reaches
+through `t-28` in the tree, while documentation says 26 required scenarios.
+That inventory drift is itself a milestone acceptance item.
+
+Add a dedicated help UAT (or equivalent executable acceptance matrix) covering:
+
+1. `docker dcontext --help` succeeds, lists exactly seven user commands, and
+   contains root description.
+2. Bare `docker dcontext` behaves as help and performs no Docker/context/state
+   mutation.
+3. Each command's `--help` succeeds, contains command name, usage, and all
+   command-local flags.
+4. `docker dcontext help <command>` matches `<command> --help` materially.
+5. Invalid arity displays actionable usage and exits non-zero without side effects.
+6. Unknown command displays error plus available-command guidance.
+7. Help works with isolated HOME/DOCKER_CONFIG and with Docker override variables
+   set; it must not trigger lifecycle guard or daemon contact.
+8. Help output has no archive-helper protocol markers, mutation diagnostics, or
+   prompts; stdout/stderr behavior is recorded and stable.
+9. Docker global flags accepted around plugin invocation do not corrupt help.
+10. Hidden internal `--archive-helper` remains non-user-facing and is excluded
+    from normal command listing/help expectations.
+
+## Differentiators
 
 | Feature | Value Proposition | Complexity | Notes |
-|---------|-------------------|------------|-------|
-| SIGPIPE-safe zstd streaming | Prevents broken pipe errors when downstream closes early (rclone, head, etc.) | LOW | zstd writer must handle EPIPE/SIGPIPE gracefully — exit 0, not 1. Known zstd issue #4294. |
-| Terminal detection on stdin | Warn user if stdin is a TTY (interactive use without pipe) | LOW | Standard UX: `warning: reading from terminal, pipe a file instead` and exit 1. Prevents hang. |
-| Progress/status to stderr only | Never pollute stdout when `--stdout` is active | LOW | Already mostly done; verify all `fmt.Fprintf` in export path uses opts.Stderr. |
+|---|---|---:|---|
+| Task-oriented examples | Turns help into copy/paste onboarding for lifecycle and backup workflows | Low | Highest value for export/import and activation |
+| Preconditions in command help | Prevents failed destructive workflows before execution | Low | Mention stopped/current/force rules directly |
+| Machine-readable help snapshot test | Detects accidental Cobra tree/flag regressions | Med | Prefer semantic assertions over brittle full-text golden files |
+| Help side-effect probe | Proves safe use in scripts and diagnostics | Med | Run with fake Docker endpoint and sentinel registry/context files |
 
-### Anti-Features (Commonly Requested, Often Problematic)
+## Anti-Features
 
-| Feature | Why Requested | Why Problematic | Alternative |
-|---------|---------------|-----------------|-------------|
-| Streaming decompress-then-extract | Avoid temp file for stdin import | Archive inspection requires seeking; stdin is not seekable. Streaming extraction loses atomicity guarantees. | Buffer stdin to temp, then inspect + extract (current pattern). |
-| `--stdout` on import | Symmetry | Import reads input, not writes output. Confusing UX. | Use stdin (default) for import input. |
-| Inline compression negotiation | Auto-detect compression from stdin | Fragile; magic bytes may not be at stream start if compressed externally. | User explicitly pipes through `zstd -d` or `gunzip` before import. |
+| Anti-Feature | Why Avoid | What to Do Instead |
+|---|---|---|
+| Expose archive helper as normal command | Internal protocol leaks into user UX and command count | Keep early `--archive-helper` dispatch hidden |
+| Put operational state in help execution | Help becomes dependent on Docker, HOME, locks, or registry | Let Cobra render help before `RunE`; test with hostile/unavailable dependencies |
+| Giant generated help golden files | Minor Cobra/version formatting changes create noisy failures | Assert required semantic lines, flags, and side-effect absence |
+| Duplicate Docker global flags in Cobra | Plugin framework owns global parsing; duplication risks conflicts | Test official plugin integration instead |
+| Promise undocumented output details | Users and scripts rely on contracts that then drift | Document only stable formats/schema and test them |
 
 ## Feature Dependencies
 
-```
---name flag (import)
-    └── independent──> stdin import
-                           └── independent──> stdout export
-
-stdout export
-    └──requires──> SIGPIPE-safe zstd
-                       └──requires──> stderr-only status
-
-stdin import
-    └──requires──> terminal detection
+```text
+Complete command inventory → help matrix
+Help matrix → per-command usage/flag assertions
+Per-command assertions → side-effect-free help UAT
+Accurate preconditions/examples → useful help content
+UAT inventory reconciliation → trustworthy milestone reporting
 ```
 
-### Dependency Notes
+## MVP Recommendation
 
-- **--name flag:** Independent. Can be implemented first as a simple flag addition.
-- **stdin import:** Requires adapting SpoolImport to accept non-seekable io.Reader. The current `SourcePathChanged` check cannot work for stdin (no path to re-check). Must skip or replace with hash-only validation.
-- **stdout export:** Requires Export to accept `io.Writer` instead of file path. Must suppress filename output. SIGPIPE handling critical for pipe composition.
-- **SIGPIPE-safe zstd:** Required for stdout export to work reliably in pipelines. zstd exits non-zero on broken pipe by default; must wrap or configure to exit 0.
-- **terminal detection:** Safety net for stdin import. Prevents user hanging when they forget to pipe.
+Prioritize:
 
-## MVP Definition
+1. Complete semantic help matrix for root and all seven commands.
+2. Side-effect-free help UAT under isolated and hostile Docker/config conditions.
+3. Useful long descriptions/examples for export/import, force, stdin, and lifecycle preconditions.
 
-### Launch With (v1.1)
-
-- [ ] `docker dcontext import --name <newname> <file>` — rename on file import
-- [ ] `docker dcontext import < file.tar.zst` or `rclone cat ... \| docker dcontext import` — stdin import
-- [ ] `docker dcontext export <name> --stdout \| rclone rcat ...` — stdout export
-- [ ] All status/progress output to stderr when stdout is active
-
-### Add After Validation (v1.2)
-
-- [ ] SIGPIPE-safe zstd wrapper — defer until real-world pipe failures observed
-- [ ] Terminal detection warning — defer until stdin import is validated
-
-### Future Consideration (v2+)
-
-- [ ] `docker dcontext export --stdout --format json` — structured output for scripting
-- [ ] Progress bar on stdout export (to stderr, not stdout)
-
-## Feature Prioritization Matrix
-
-| Feature | User Value | Implementation Cost | Priority |
-|---------|------------|---------------------|----------|
-| `--name` flag | HIGH | LOW | P1 |
-| stdin import | HIGH | MEDIUM | P1 |
-| stdout export | HIGH | MEDIUM | P1 |
-| Terminal detection | MEDIUM | LOW | P2 |
-| SIGPIPE-safe zstd | MEDIUM | LOW | P2 |
-
-**Priority key:**
-- P1: Must have for v1.1
-- P2: Should have, add when possible
-- P3: Nice to have, future consideration
-
-## Competitor Feature Analysis
-
-| Feature | docker save/load | docker export/import | Our Approach |
-|---------|------------------|----------------------|--------------|
-| stdin default | `docker load` reads stdin by default | `docker import` reads stdin by default | Import reads stdin when no file arg given |
-| stdout default | `docker save` writes stdout by default | `docker export` writes stdout by default | Export writes stdout with `--stdout` flag |
-| `-o` / `-i` flags | `-o` for file output, `-i` for file input | `-o` for file output | We use file path as arg, `--stdout` for stdout |
-| Rename on import | N/A (images have tags) | N/A | `--name` flag |
-
-## Implementation Notes
-
-### Current Import Flow (file-based)
-1. Open file → `os.Open(args[0])`
-2. `SpoolImport(input)` → copies to temp, inspects, hashes
-3. `SourcePathChanged(path, source)` → re-checks file identity
-4. `lifecycle.Import(ctx, root, source, force, opts)` → extract + create context + start container
-
-### stdin Import Flow (new)
-1. Detect stdin (no file arg or `-`)
-2. `SpoolImport(os.Stdin)` → **must adapt**: stdin is not seekable, not regular file
-3. Skip `SourcePathChanged` (no path to re-check) — use hash-only validation
-4. `lifecycle.Import(ctx, root, source, force, opts)` — same as file
-
-### Current Export Flow (file-based)
-1. `lifecycle.Export(ctx, root, name, ".", opts)` → writes to `<name>-<timestamp>.tar.zst`
-2. Packer writes to temp file, then renames
-
-### stdout Export Flow (new)
-1. `--stdout` flag detected
-2. Validate all preconditions (stopped, not current context)
-3. `Packer.PackEnvironment(ctx, envDir, name, identity, os.Stdout)` → write directly to stdout
-4. No temp file, no rename, no filename in output
-5. Status message to stderr only
-
-### Key Code Changes
-
-**`cmd/dcontext/import.go`:**
-- Add `--name` flag
-- When no file arg: read from `os.Stdin`
-- Pass name override to lifecycle.Import
-
-**`cmd/dcontext/export.go`:**
-- Add `--stdout` flag
-- When `--stdout`: write to `os.Stdout` instead of file path
-
-**`internal/lifecycle/import.go`:**
-- `SpoolImport`: accept `io.Reader` instead of `*os.File`; handle non-seekable case
-- `Import`: accept optional name override parameter
-
-**`internal/lifecycle/export.go`:**
-- `Export`: accept `io.Writer` for stdout mode; skip file creation
-
-**`internal/archive/`:**
-- PackEnvironment already accepts `io.Writer` — should work for stdout
+Defer full documentation redesign and localized help. First stabilize command tree,
+flag contracts, streams, exit codes, and no-mutation behavior. Resolve documented
+26-vs-actual-28 UAT count before declaring milestone complete.
 
 ## Sources
 
-- Docker CLI docs: `docker save` (stdout default), `docker load` (stdin default)
-- zstd issue #4294: SIGPIPE handling in pipe compositions
-- Rust CLI patterns: binary streaming, BufReader, flush semantics
-- rclone docs: `rclone cat` (stdout), `rclone rcat` (stdin)
-
----
-*Feature research for: dcontext v1.1 stdin/stdout streaming*
-*Researched: 2026-08-14*
+- `cmd/dcontext/root.go`, `main.go`, and all seven command constructors — current Cobra tree and plugin wiring.
+- `cmd/dcontext/*_test.go` — existing command/flag/argument tests; no comprehensive help matrix found.
+- `scripts/uat/` — current black-box scenario inventory, including `t-27` and `t-28`.
+- `docs/TESTING.md` — documented UAT contract and coverage; scenario-count drift noted.
+- `README.md` — user-facing command workflows and behavioral preconditions.
