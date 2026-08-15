@@ -1,5 +1,15 @@
 # Milestones
 
+## v1.2 v1.2 (Shipped: 2026-08-15)
+
+**Phases completed:** 3 phases, 3 plans, 0 tasks
+
+**Key accomplishments:**
+
+- (none recorded)
+
+---
+
 ## v1.1 Import/Export Streaming (Shipped: 2026-08-15)
 
 **Phases completed:** 3 phases, 4 plans, 3 tasks

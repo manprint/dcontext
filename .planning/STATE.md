@@ -2,18 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: logging-helper
-status: Complete
-stopped_at: Phase 10 verified
-last_updated: "2026-08-15T00:00:00.000Z"
+status: Awaiting next milestone
+stopped_at: Created v1.2 roadmap and traceability
+last_updated: "2026-08-15T01:05:09.796Z"
 last_activity: 2026-08-15
-last_activity_desc: v1.2 roadmap created; 34/34 requirements mapped
+last_activity_desc: phases 8-10 canonical verification repaired; all phase gates passed
 progress:
   total_phases: 3
   completed_phases: 2
-  total_plans: 2
+  total_plans: 3
   completed_plans: 2
-  current_phase: 09
-  current_phase_name: application-instrumentation-and-error-boundaries
 ---
 
 Total Phases: 3
@@ -25,28 +23,28 @@ Total Phases: 3
 
 **Core Value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
 
-**Current Focus:** Phase 09 — application-instrumentation-and-error-boundaries
+**Current Focus:** Phase 10 — cobra-help-quality-gates
 
 ## Current Position
 
-Phase: 09 — application-instrumentation-and-error-boundaries
-Plan: 01
-Status: Complete
-Last activity: 2026-08-15 — boundary instrumentation and stream verification completed
+Phase: Milestone v1.2 complete
+Plan: —
+Status: Awaiting next milestone
+Last activity: 2026-08-15 — Milestone v1.2 completed and archived
 
 ## Milestone Progress
 
 | Phase | Status | Plans |
 |-------|--------|-------|
-| 8. Logging contract and construction | Not started | 0/0 |
+| 8. Logging contract and construction | Complete | 1/1 |
 | 9. Command/orchestration instrumentation | Complete | 1/1 |
-| 10. Helper isolation and help acceptance | Not started | 0/0 |
+| 10. Helper isolation and help acceptance | Complete | 1/1 |
 
 ## Performance Metrics
 
-- Phases completed: 2/3
-- Plans completed: 0/0
-- Requirements satisfied: 18/34
+- Phases completed: 3/3
+- Plans completed: 3/3
+- Requirements satisfied: 34/34
 
 **Per-Plan Metrics:**
 
@@ -95,7 +93,7 @@ Last activity: 2026-08-15 — boundary instrumentation and stream verification c
 
 ## Operator Next Steps
 
-- Plan Phase 10 — Cobra help and automated quality gates
+- Start the next milestone with /gsd-new-milestone
 
 ## Deferred Items
 

@@ -8,7 +8,7 @@ v1.2 adds invocation-scoped structured diagnostics, complete side-effect-free Co
 
 - ✅ **v1.0 Core dind Environments** - Phases 1-4 (shipped 2026-08-14)
 - ✅ **v1.1 Import/Export Streaming** - Phases 5-7 (shipped 2026-08-15)
-- 🚧 **v1.2 logging-helper** - Phases 8-10 (planned)
+- ✅ **v1.2 logging-helper** - Phases 8-10 (completed 2026-08-15)
 
 ## Phases
 
@@ -54,8 +54,8 @@ v1.2 adds invocation-scoped structured diagnostics, complete side-effect-free Co
 
 ## Progress
 
-| Phase | Plans Complete | Status | Completed |
-|-------|----------------|--------|-----------|
-| 8. Logging Contract and Configuration | 1/1 | Complete | 2026-08-15 |
-| 9. Application Instrumentation and Error Boundaries | 1/1 | Complete | 2026-08-15 |
-| 10. Cobra Help and Automated Quality Gates | 1/1 | Complete | 2026-08-15 |
+| Phase | Plans Complete | Status | Verification Status | Completed |
+|-------|----------------|--------|---------------------|-----------|
+| 8. Logging Contract and Configuration | 1/1 | phase_complete | passed | 2026-08-15 |
+| 9. Application Instrumentation and Error Boundaries | 1/1 | phase_complete | passed | 2026-08-15 |
+| 10. Cobra Help and Automated Quality Gates | 1/1 | phase_complete | passed | 2026-08-15 |
