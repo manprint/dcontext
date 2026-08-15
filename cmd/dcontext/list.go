@@ -50,6 +50,7 @@ func newListCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List dcontext environments",
+		Long:  "Reconcile registered environments with Docker and render table, JSON, or names. With no environments, no daemon is contacted. --quiet takes precedence over --format.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if format != formatTable && format != formatJSON {

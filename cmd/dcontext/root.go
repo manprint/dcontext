@@ -18,11 +18,13 @@ func newRootCmd() *cobra.Command {
 	var logLevel string
 	root := &cobra.Command{
 		Use:   "dcontext",
-		Short: "Manage dcontext environments",
+		Short: "Manage isolated Docker-in-Docker environments",
+		Long:  "dcontext manages private TLS-secured Docker-in-Docker environments.\n\nState is stored under ~/.dcontext. Mutating commands require the default\nDocker context and reject DOCKER_HOST, DOCKER_CONTEXT, and TLS overrides.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
 		},
 	}
+	root.SetHelpTemplate(root.HelpTemplate())
 	root.PersistentFlags().StringVar(&logLevel, "log-level", "", "logging level: debug, info, warn, or error")
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		config, err := logging.Resolve(logLevel, os.Getenv(logging.EnvLevel))

@@ -20,6 +20,7 @@ func newRemoveCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "remove <name>",
 		Short: "Remove a dind environment",
+		Long:  "Remove <name>. Active or broken environments require --force; otherwise an interactive confirmation is required.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := lifecycle.Guard(cmd.Context(), true); err != nil {

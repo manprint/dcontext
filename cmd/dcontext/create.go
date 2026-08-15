@@ -39,6 +39,7 @@ func newCreateCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create a dind environment",
+		Long:  "Create environment with automatically allocated port and host-version-matched image. Name must use lowercase letters, digits, '.', '_' or '-' and be at most 63 characters.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := lifecycle.Guard(cmd.Context(), true); err != nil {

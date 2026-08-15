@@ -145,6 +145,14 @@ There are **no dcontext-specific configuration variables**. Test-only
 
 ## CLI flags
 
+All normal diagnostics are written to stderr. Structured logging is disabled
+by default; set `DCTX_LOG_LEVEL` or `--log-level` to `debug`, `info`, `warn`,
+or `error`. JSON records include command, operation, environment, result,
+duration, and classified errors. Credentials, TLS material, Docker auth data,
+and raw sensitive arguments are redacted. stdout remains reserved for list
+rendering and export archives. `docker dcontext --help` performs no daemon or
+state access.
+
 | Command | Flags |
 |---------|-------|
 | `dcontext list` | `--format table|json` (default `table`), `-q`/`--quiet` (names only, wins over `--format`) |

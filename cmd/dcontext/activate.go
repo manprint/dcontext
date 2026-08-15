@@ -31,6 +31,7 @@ func newActivateCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "activate <name>",
 		Short: "Activate a dind environment",
+		Long:  "Stop conflicting environments and select <name> as current Docker context. Requires a valid registered environment and no Docker endpoint overrides.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := lifecycle.Guard(cmd.Context(), true); err != nil {

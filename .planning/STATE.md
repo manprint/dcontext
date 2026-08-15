@@ -2,8 +2,8 @@
 gsd_state_version: 1.0
 milestone: v1.2
 milestone_name: logging-helper
-status: In progress
-stopped_at: Phase 09 verified
+status: Complete
+stopped_at: Phase 10 verified
 last_updated: "2026-08-15T00:00:00.000Z"
 last_activity: 2026-08-15
 last_activity_desc: v1.2 roadmap created; 34/34 requirements mapped
@@ -91,7 +91,7 @@ Last activity: 2026-08-15 — boundary instrumentation and stream verification c
 **Resume file:** None
 
 **Last action:** Phase 6 canonical verification repaired; full `make test-all` passed
-**Next step:** Discuss and plan Phase 10 from `ROADMAP.md`
+**Next step:** Milestone audit and archive
 
 ## Operator Next Steps
 

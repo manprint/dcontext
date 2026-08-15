@@ -7,7 +7,7 @@ dcontext is tested at two levels: a Go unit test suite (no Docker daemon require
 
 - **Framework:** Go's standard `testing` package (module `dcontext`, `go 1.25.9`).
 - **No external test dependencies** — the unit suite runs with `go test ./...` and never contacts a Docker daemon. Tests that need real flock contention or port binds use subprocess helpers (`exec.Command(os.Args[0], "-test.run=...")`) and `net.Listen` on loopback.
-- **UAT suite** is plain bash (`set -uo pipefail`) with shared helpers in `scripts/uat/lib.sh`; it requires a host Docker daemon, `jq`, `curl`, and `python3`.
+- **UAT suite** is plain bash (`set -uo pipefail`) with shared helpers in `scripts/uat/lib.sh`; it requires a host Docker daemon, `jq`, `curl`, and `python3`. Help acceptance is also runnable without Docker.
 
 ### Test file layout
 
@@ -27,6 +27,7 @@ dcontext is tested at two levels: a Go unit test suite (no Docker daemon require
 | Command | Runs |
 |---|---|
 | `make test` | Unit suite: `go test ./...` |
+| `make test-help` | Side-effect-free Cobra help and archive-helper isolation tests |
 | `make test-e2e` | Automated UAT suite: `bash scripts/uat/run.sh` (unit suite + all `t-*.sh` scenarios + host-clean verification) |
 | `make test-strict-regression` | Strict runner regression: `bash scripts/uat/run-strict-regression.sh` |
 | `make test-all` | Full gate: strict regression + unit + e2e + `go vet ./...` |
@@ -42,6 +43,10 @@ The UAT runner (`scripts/uat/run.sh`) is fully automated — no manual steps. It
 Each scenario runs in an isolated `HOME`/`DOCKER_CONFIG`/`TMPDIR` under a fresh `/tmp/dctx-uat.XXXXXX` work dir, so it never touches the real Docker config. Exit-traps remove all owned fixtures (containers, contexts, root-owned dind data) via `register_owned_fixture`/`cleanup_owned_fixture` in `lib.sh`.
 
 ## UAT scenario coverage
+
+The Go help tests cover the seven-command help matrix, hidden helper
+exclusion, and help execution without logger initialization. Run them with
+`make test-help` when Docker is unavailable.
 
 The 26 required scenarios in `scripts/uat/` cover:
 

@@ -17,6 +17,7 @@ func newImportCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "import [file]",
 		Short: "Import an environment archive",
+		Long:  "Import archive from [file], or from stdin when [file] is omitted. Terminal stdin is rejected. Use --name to override archive name and --force to replace an existing environment.\n\nExamples:\n  docker dcontext import demo.tar.zst\n  cat demo.tar.zst | docker dcontext import\n  docker dcontext import --name demo --force backup.tar.zst",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 1 {
