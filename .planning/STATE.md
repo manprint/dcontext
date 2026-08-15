@@ -1,19 +1,19 @@
 ---
 gsd_state_version: 1.0
-milestone: v1.1
-milestone_name: milestone
-status: Awaiting next milestone
-stopped_at: Completed 07-01-PLAN.md
-last_updated: "2026-08-14T23:48:15.575Z"
+milestone: v1.2
+milestone_name: logging-helper
+status: Planning
+stopped_at: Requirements defined
+last_updated: "2026-08-15T00:00:00.000Z"
 last_activity: 2026-08-15
-last_activity_desc: Milestone v1.1 completed and archived
+last_activity_desc: v1.2 requirements captured; planning reset
 progress:
   total_phases: 3
-  completed_phases: 3
-  total_plans: 4
-  completed_plans: 4
-current_phase: 07
-current_phase_name: dockerized-rclone-stdin-stdout-uat
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  current_phase: 08
+  current_phase_name: logging-contract-and-construction
 ---
 
 Total Phases: 3
@@ -25,28 +25,28 @@ Total Phases: 3
 
 **Core Value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
 
-**Current Focus:** Phase 07 — dockerized-rclone-stdin-stdout-uat
+**Current Focus:** Phase 08 — logging-contract-and-construction
 
 ## Current Position
 
-Phase: Milestone v1.1 complete
+Phase: 08 — logging-contract-and-construction
 Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-08-15 — Milestone v1.1 completed and archived
+Status: Planning
+Last activity: 2026-08-15 — v1.2 requirements captured
 
 ## Milestone Progress
 
 | Phase | Status | Plans |
 |-------|--------|-------|
-| 5. Import Streaming | Complete | 1/1 |
-| 6. Stdout Export | Complete | 2/2 |
-| 7. Dockerized rclone stdin/stdout UAT | Complete | 1/1 |
+| 8. Logging contract and construction | Not started | 0/0 |
+| 9. Command/orchestration instrumentation | Not started | 0/0 |
+| 10. Helper isolation and help acceptance | Not started | 0/0 |
 
 ## Performance Metrics
 
-- Phases completed: 1/3
-- Plans completed: 3/6
-- Requirements satisfied: 11/11
+- Phases completed: 0/3
+- Plans completed: 0/0
+- Requirements satisfied: 0/34
 
 **Per-Plan Metrics:**
 
@@ -66,6 +66,9 @@ Last activity: 2026-08-15 — Milestone v1.1 completed and archived
 - Existing archive package already handles non-seekable readers via spooling
 - [Phase 6]: Phase 6 streams explicit stdout archives through injectable writers and scopes SIGPIPE cleanup.
 - [Phase 7]: Stdin import uses zero positional arguments; archive metadata supplies environment name.
+- v1.2 phase numbering continues from v1.1 at Phase 8.
+- v1.2 uses invocation-scoped stdlib `log/slog` on stderr; helper mode remains protocol-only.
+- v1.2 help is declarative Cobra metadata and must not contact Docker or mutate state.
 
 ### Todos
 
@@ -73,7 +76,7 @@ Last activity: 2026-08-15 — Milestone v1.1 completed and archived
 
 ### Blockers
 
-- None. `make test-all` passed with all 28 UAT scenarios.
+- None.
 
 ### Roadmap Evolution
 
@@ -87,11 +90,11 @@ Last activity: 2026-08-15 — Milestone v1.1 completed and archived
 **Resume file:** None
 
 **Last action:** Phase 6 canonical verification repaired; full `make test-all` passed
-**Next step:** Run `/gsd-verify-work` or complete milestone workflow
+**Next step:** Plan Phase 08 from `REQUIREMENTS.md`
 
 ## Operator Next Steps
 
-- Start the next milestone with /gsd-new-milestone
+- Plan Phase 08 — logging contract and construction
 
 ## Deferred Items
 

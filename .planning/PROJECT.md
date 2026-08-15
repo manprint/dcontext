@@ -19,7 +19,7 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 
 ### Active
 
-- (None)
+- v1.2 structured logging and complete command/help contracts — see `REQUIREMENTS.md`
 
 ### Out of Scope
 
@@ -28,15 +28,16 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - Cluster multi-host / orchestrazione remota
 - Web UI o interfaccia grafica
 
-## Current Milestone: v1.1 Import/Export Streaming (shipped 2026-08-15)
+## Current Milestone: v1.2 logging-helper (planning)
 
-**Goal:** Enable piping import/export through stdin/stdout for remote storage workflows (rclone).
+**Goal:** Deliver production-grade structured logging and complete, side-effect-free help while preserving stdout data/piping and existing behavior.
 
 **Target features:**
-- `import --name <env>` — rename environment on import
-- `import` from stdin — pipe from `rclone cat` or similar
-- `export --stdout` — pipe to `rclone rcat` or similar (stops env, writes to stdout)
-- UAT: dockerized rclone tests with temporary local remote, host cleanup
+**Scope:**
+- Phases 8-10: logging contract, command instrumentation, helper isolation/help acceptance
+- `log/slog` invocation-scoped diagnostics on stderr with redaction and stable fields
+- Complete help for root and all seven user commands, including examples and preconditions
+- Automated unit/integration/UAT verification for logging, help, streams, and helper protocol
 
 ## Context
 
@@ -78,9 +79,9 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - **Vincolo hard:** nessun deliverable con `human_judgment: true` o `verification` vuota se esiste un modo per automatizzarlo. In caso contrario, motivazione obbligatoria.
 - **Nuovi comportamenti:** ogni nuova feature richiede il suo scenario `t-*.sh` (o unit test) PRIMA della chiusura del plan.
 
-## Current State: v1.1 Import/Export Streaming shipped 2026-08-15
+## Current State: v1.2 planning started 2026-08-15
 
-**Result:** 11/11 v1.1 requirements mapped; 3 phases, 4 plans, 3 tasks; verification passed. TST-04 clean-host evidence deferred by explicit user acceptance.
+**Result:** v1.1 shipped. v1.2 requirements captured in `REQUIREMENTS.md`; phase numbering continues at 8.
 
 **Target features:**
 - create/activate/deactivate/list/remove ambienti dind con persistenza bind mount
@@ -88,10 +89,13 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - appaiamento versione dind ↔ demone host e pull cold-host corretto
 - locking concorrente globale/per-env/per-porta
 
-## Next Milestone Goals
+## Active Requirements And Context
 
-- Define next release scope with `/gsd-new-milestone`.
-- Review deferred cleanup and unused seam debt before expanding feature surface.
+- Preserve stdout as data plane: list output, plugin metadata, and export archives remain byte-clean.
+- Preserve stderr as diagnostic plane: logs, status, prompts, and errors stay off stdout.
+- Initialize logging after hidden helper dispatch; keep help declarative and Docker/state independent.
+- Use existing automated testing contract; no manual-only acceptance.
+- Detailed atomic requirements and deferred/out-of-scope decisions live in `REQUIREMENTS.md`.
 
 ## Evolution
 
