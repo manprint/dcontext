@@ -3,6 +3,8 @@ package create
 import (
 	"strings"
 	"testing"
+
+	"github.com/distribution/reference"
 )
 
 // TestCustomImageNamesNonEmpty: the curated list must never be empty —
@@ -82,6 +84,36 @@ func TestValidateCustomImageCaseSensitive(t *testing.T) {
 	for _, wrong := range []string{"Dind-Official-Full", "DIND-OFFICIAL-FULL", "Dind-Official-Full-Minimal", ""} {
 		if err := ValidateCustomImage(wrong); err == nil {
 			t.Errorf("ValidateCustomImage(%q) = nil, want error (case-sensitive, CIM-03)", wrong)
+		}
+	}
+}
+
+// TestCuratedRefsGrammar: every curated ref must parse with the Docker CLI's
+// exact grammar, be fully qualified on ghcr.io, carry an explicit tag, and
+// never be bare "latest" (CIM-02, CIM-08 digest-pin policy).
+func TestCuratedRefsGrammar(t *testing.T) {
+	names := CustomImageNames()
+	if len(names) == 0 {
+		t.Fatal("curated image list must be non-empty (CIM-02)")
+	}
+	for _, name := range names {
+		ref, ok := CustomImageRef(name)
+		if !ok {
+			t.Fatalf("CustomImageRef(%q) must resolve every name from CustomImageNames()", name)
+		}
+		parsed, err := reference.ParseNormalizedNamed(ref)
+		if err != nil {
+			t.Fatalf("ref %q must parse with distribution/reference grammar: %v", ref, err)
+		}
+		if reference.Domain(parsed) != "ghcr.io" {
+			t.Fatalf("ref %q must be fully qualified on ghcr.io, got domain %q", ref, reference.Domain(parsed))
+		}
+		tagged, ok := parsed.(reference.NamedTagged)
+		if !ok {
+			t.Fatalf("ref %q must carry an explicit tag (no implicit latest)", ref)
+		}
+		if tagged.Tag() == "latest" {
+			t.Fatalf("ref %q uses bare latest — digest-pin policy requires a versioned tag (CIM-08)", ref)
 		}
 	}
 }
