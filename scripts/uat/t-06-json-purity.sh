@@ -5,7 +5,11 @@ need_daemon "${ID}"
 need_jq "${ID}"
 
 CN="dcontext-${ID}"
+# Pre-emptive rm heals a leftover from an aborted run; the registration that
+# follows gives the EXIT trap ownership so an assertion failure below cannot
+# leak this daemon-side container onto the host.
 docker rm -f "${CN}" >/dev/null 2>&1 || true
+register_owned_fixture container "${CN}"
 docker run -d --name "${CN}" alpine sleep 300 >/dev/null 2>&1 || fail "${ID}" "cannot start helper"
 sleep 1
 make_env "${ID}" "29.7.2"

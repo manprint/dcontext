@@ -11,6 +11,7 @@ need_curl "${ID}"
 ENV=env-tls
 CN="dcontext-${ENV}"
 ENV_DIR="${HOME}/.dcontext/environments/${ENV}"
+own_env "${ENV}"
 
 out="$(docker dcontext create "${ENV}" 2>&1)"
 rc=$?

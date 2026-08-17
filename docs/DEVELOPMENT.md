@@ -39,9 +39,8 @@ All commands are defined in the `Makefile`.
 | `make build` | Compile the plugin binary to `./docker-dcontext` (`CGO_ENABLED=0 go build -trimpath -o docker-dcontext ./cmd/dcontext`) |
 | `make install` | Build, then install the binary into `~/.docker/cli-plugins/` with mode 0755 |
 | `make test` | Run the Go unit test suite (`go test ./...`) |
-| `make test-e2e` | Run the automated UAT suite (`bash scripts/uat/run.sh`) — unit tests plus every `scripts/uat/t-*.sh` scenario, no manual steps |
-| `make test-strict-regression` | Run the strict runner regression suite (`bash scripts/uat/run-strict-regression.sh`) — proves the runner rejects skip/missing/duplicate/fail scenarios |
-| `make test-all` | Full gate: strict runner regression + unit tests + e2e UAT + `go vet ./...` |
+| `make test-e2e` | Rebuild the plugin, then run the automated UAT suite (`bash scripts/uat/run.sh`) — every `scripts/uat/t-*.sh` scenario plus the host/work-root leak checks, no manual steps |
+| `make test-all` | Full gate: unit tests + e2e UAT + `go vet ./...` |
 
 The full gate (`make test-all`) is the command to run before considering work complete.
 
@@ -68,7 +67,7 @@ internal/
   list/                list rendering (table/json/quiet, golden-test driven)
   registry/            per-environment state registry (~/.dcontext/environments) + lock
 scripts/
-  uat/                 automated UAT scenarios (t-*.sh) and runners (run.sh, run-strict-regression.sh)
+  uat/                 automated UAT scenarios (t-*.sh), shared helpers (lib.sh), and the runner (run.sh)
 ```
 
 `internal/` packages are self-contained; the command layer in `cmd/dcontext` delegates to them and holds no domain logic.
@@ -89,9 +88,9 @@ scripts/
 
 - Scenario scripts live in `scripts/uat/`, named `t-<NN>-<slug>.sh` (e.g. `t-09-create-basic.sh`, `t-22-export-import-roundtrip.sh`).
 - Each script sources `scripts/uat/lib.sh` for shared helpers, declares `ID=<name>`, and must `pass`/`fail` explicitly.
-- `scripts/uat/run.sh` runs the unit suite plus every expected scenario (26 expected IDs, enforced by an `EXPECTED_IDS` list) and writes results to `scripts/uat/results/RESULTS.json`.
-- The runner has a host-clean contract: pre-flight aborts if dcontext resources already exist on the host, and post-run verifies everything it created was removed.
-- `make test-strict-regression` runs the runner against deliberately broken scenarios to prove it rejects skip/missing/duplicate/fail conditions.
+- `scripts/uat/run.sh` runs every `t-*.sh` it finds by glob (no id list to maintain) and writes results to `scripts/uat/results/RESULTS.json`. The Go unit suite is a separate `make test`.
+- The runner enforces a host-clean contract by diff, not by veto: it snapshots the host `dcontext-*` container set up front (warning if non-empty, never deleting), and afterwards records `host-container-leak` and `work-root-leak` as pass/fail entries of their own. A leaked container or a surviving `/tmp/dctx-uat.*` root fails the run even if all scenarios passed.
+- Register fixtures **before** creating them — `own_env <name>` for a `dcontext create` product, `register_owned_fixture container <name>` for a raw helper container — so the scenario's EXIT trap reclaims them when an assertion fails mid-scenario.
 - UAT requires a Docker host; scenarios exercise the real plugin binary installed in `$DOCKER_CONFIG/cli-plugins`.
 
 ### Regression convention

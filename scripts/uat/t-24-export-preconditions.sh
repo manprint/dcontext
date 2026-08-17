@@ -11,6 +11,7 @@ ENV_DIR="${HOME}/.dcontext/environments/${ENV}"
 run_export() { (cd "${WORK}" && docker --context default dcontext export "${ENV}"); }
 assert_no_archive() { [ -z "$(find "${WORK}" -type f -name '*.tar.zst' -print -quit 2>/dev/null)" ] || fail "${ID}" "unexpected export output: $1"; }
 
+own_env "${ENV}"
 docker dcontext create "${ENV}" >/dev/null 2>&1 || fail "${ID}" "create fixture"
 
 out="$(run_export 2>&1)"; rc=$?

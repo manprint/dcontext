@@ -7,6 +7,7 @@ need_jq "${ID}"
 ENV="${ID}"
 CN="dcontext-${ENV}"
 ENV_DIR="${HOME}/.dcontext/environments/${ENV}"
+own_env "${ENV}"
 docker dcontext create "${ENV}" >/dev/null 2>&1 || fail "${ID}" "create fixture"
 
 # create leaves the environment running; stop it so activate exercises the
@@ -29,6 +30,7 @@ CN2="dcontext-${ENV2}"
 ENV2_DIR="${HOME}/.dcontext/environments/${ENV2}"
 PORT1="$(jq -r .port "${ENV_DIR}/env.json")"
 
+own_env "${ENV2}"
 docker dcontext create "${ENV2}" >/dev/null 2>&1 || fail "${ID}" "create second fixture"
 PORT2="$(jq -r .port "${ENV2_DIR}/env.json")"
 [ "${PORT1}" != "${PORT2}" ] || fail "${ID}" "switch: second env claimed the first env's port (${PORT1})"

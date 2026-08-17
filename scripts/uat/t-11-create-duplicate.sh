@@ -28,6 +28,9 @@ rm -rf "${ENV_DIR}"
 # container must be left RUNNING (never removed: not observed by this run).
 ENV2=env-dupe2
 CN2="dcontext-${ENV2}"
+# Registered before creation: a later assertion failure must not leak this
+# daemon-side container onto the host (it would wedge every subsequent run).
+register_owned_fixture container "${CN2}"
 docker run -d --name "${CN2}" alpine sleep 300 >/dev/null 2>&1 || fail "${ID}" "(b) fixture setup"
 out="$(docker dcontext create "${ENV2}" 2>&1)"
 rc=$?

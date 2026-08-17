@@ -6,8 +6,10 @@ TLS-secured Docker-in-Docker environments. The plugin has **no configuration
 files of its own**: all behavior is driven by (a) a fixed on-disk state layout
 under `~/.dcontext`, (b) the standard Docker CLI configuration it participates
 in, (c) compile-time constants in the source, and (d) a small set of CLI flags.
-Environment variables are only ever *guarded* (rejected when they would break
-context mutation), never read as configuration.
+Docker's own environment variables are only ever *guarded* (rejected when they
+would break context mutation), never read as configuration; the single
+dcontext-specific variable is `DCONTEXT_LOG_LEVEL`, the environment tier of the
+logging precedence chain.
 
 ## Configuration model
 
@@ -140,25 +142,36 @@ Fix: `unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH`.
 | `DOCKER_CONFIG` | Context-store/config-file location for `CurrentContext` reads (Docker CLI `cli/config` loader is `DOCKER_CONFIG`-aware) |
 | `DOCKER_CLI_PLUGIN_ORIGINAL_CLI_COMMAND` | Set by the Docker CLI plugin framework; the plugin uses it to re-exec the CLI for context-store writes (`internal/contextops/reexec.go`) |
 
-There are **no dcontext-specific configuration variables**. Test-only
-`DCTX_*` variables appear exclusively in test helpers and are not user-facing.
+### Read as configuration
+
+| Variable | Role |
+|----------|------|
+| `DCONTEXT_LOG_LEVEL` | Structured-logging level: `debug`, `info`, `warn`, `error`. Overridden by `--log-level`; an unrecognized value is a hard error (`internal/logging/logging.go`) |
+
+This is the **only** dcontext-specific configuration variable. It is read in
+`logging.Resolve` with the precedence `--log-level` → `DCONTEXT_LOG_LEVEL` →
+`info` (LOG-05).
 
 ## CLI flags
 
-All normal diagnostics are written to stderr. Structured logging is disabled
-by default; set `DCTX_LOG_LEVEL` or `--log-level` to `debug`, `info`, `warn`,
-or `error`. JSON records include command, operation, environment, result,
-duration, and classified errors. Credentials, TLS material, Docker auth data,
-and raw sensitive arguments are redacted. stdout remains reserved for list
-rendering and export archives. `docker dcontext --help` performs no daemon or
-state access.
+All normal diagnostics are written to stderr. Structured logging is **enabled
+at `info` by default**: every command emits one JSON `command event` record to
+stderr with `command`, `operation`, `result`, `duration_ms`, plus `environment`
+and `error_class` when applicable. Set `--log-level` or `DCONTEXT_LOG_LEVEL` to
+`warn`/`error` to suppress it on successful runs, or to `debug` for more.
+Credentials, TLS material, Docker auth data, and raw sensitive arguments are
+redacted. stdout remains reserved for list rendering and export archives.
+`docker dcontext --help` performs no daemon or state access.
 
 | Command | Flags |
 |---------|-------|
+| all commands | `--log-level string` (persistent, `cmd/dcontext/root.go`) |
 | `dcontext list` | `--format table|json` (default `table`), `-q`/`--quiet` (names only, wins over `--format`) |
-| `dcontext create <name>` | none — port is auto-allocated (D-21), image tag auto-resolved |
-| `activate` / `deactivate` / `export` | none (positional args only) |
-| `remove` / `import` | `-f`/`--force` (remove: `cmd/dcontext/remove.go:55`, import: `cmd/dcontext/import.go:63`) |
+| `dcontext create <name>` | none beyond the persistent flag — port is auto-allocated (D-21), image tag auto-resolved |
+| `activate` / `deactivate` | none beyond the persistent flag (positional arg only) |
+| `dcontext export <name>` | `--stdout` (write the archive to stdout for piping instead of a file in the working directory) |
+| `dcontext remove <name>` | `-f`/`--force` (remove even if active or broken; also bypasses the confirmation prompt) |
+| `dcontext import [file]` | `-f`/`--force` (replace an existing environment), `--name string` (override the archive's environment name). With no `[file]`, the archive is read from stdin; a terminal stdin is rejected |
 
 ## Build and install (`Makefile`)
 
@@ -168,8 +181,7 @@ state access.
 | `install` | `install -m 755 docker-dcontext ~/.docker/cli-plugins/` | Places the plugin where the Docker CLI discovers it; updating overwrites in place |
 | `test` | `go test ./...` | Unit tests |
 | `test-e2e` | `bash scripts/uat/run.sh` | Automated UAT scenario suite |
-| `test-strict-regression` | `bash scripts/uat/run-strict-regression.sh` | Runner strictness regression |
-| `test-all` | `test-strict-regression test test-e2e` + `go vet ./...` | Full gate |
+| `test-all` | `test test-e2e` + `go vet ./...` | Full gate |
 
 The install path is `$(HOME)/.docker/cli-plugins` — the standard Docker CLI
 plugin discovery directory.

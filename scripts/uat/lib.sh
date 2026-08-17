@@ -6,6 +6,14 @@ HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${HARNESS_DIR}/../.." && pwd)"
 WORK="${UAT_WORK_DIR:-$(mktemp -d /tmp/dctx-uat.XXXXXX)}"
 
+# Minimal trap, armed the instant WORK exists. The full cleanup_owned_fixture
+# trap is installed at the end of this file, but everything between here and
+# there can exit — the plugin-install check below does exactly that — and used
+# to leak the WORK root. This early trap cannot reference the OWNED_FIXTURE_*
+# arrays (not declared yet, and `set -u` would abort), so it only reclaims the
+# directory; no fixtures exist yet for it to miss.
+trap '[ "${UAT_KEEP_WORK:-0}" = "1" ] || rm -rf "${WORK}"' EXIT
+
 export HOME="${WORK}/home"
 export DOCKER_CONFIG="${HOME}/.docker"
 export TMPDIR="${WORK}/tmp"
@@ -136,6 +144,21 @@ register_owned_fixture() {
   OWNED_FIXTURE_CONTAINERS+=("${new_containers[@]}")
   OWNED_FIXTURE_CONTEXTS+=("${new_contexts[@]}")
   OWNED_FIXTURE_ROOT_DATA+=("${new_root_data[@]}")
+}
+
+# own_env registers the three resources a real `dcontext create <name>` leaves
+# behind — the dind container, the CLI context, the root-owned env dir — so the
+# EXIT trap reclaims them even when the scenario dies at an assertion. Contexts
+# and env dirs live under the isolated HOME and die with WORK, but the CONTAINER
+# is daemon-side: without registration a mid-scenario failure leaks it onto the
+# developer's host, where it wedges every later run on a name collision.
+# Call it BEFORE the create, once per environment name.
+own_env() {
+  local name="$1"
+  register_owned_fixture \
+    container "dcontext-${name}" \
+    context "dcontext-${name}" \
+    root_data "${HOME}/.dcontext/environments/${name}"
 }
 
 unregister_owned_fixture() {

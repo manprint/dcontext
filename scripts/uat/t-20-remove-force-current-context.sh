@@ -6,6 +6,7 @@ need_daemon "${ID}"
 ENV="${ID}"
 CN="dcontext-${ENV}"
 ENV_DIR="${HOME}/.dcontext/environments/${ENV}"
+own_env "${ENV}"
 docker dcontext create "${ENV}" >/dev/null 2>&1 || fail "${ID}" "create fixture"
 docker dcontext activate "${ENV}" >/dev/null 2>&1 || fail "${ID}" "activate fixture"
 

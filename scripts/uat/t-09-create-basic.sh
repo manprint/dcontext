@@ -12,6 +12,7 @@ need_jq "${ID}"
 ENV=env-a
 CN="dcontext-${ENV}"
 ENV_DIR="${HOME}/.dcontext/environments/${ENV}"
+own_env "${ENV}"
 
 err_out="$(docker dcontext create "${ENV}" 2>&1)"
 rc=$?

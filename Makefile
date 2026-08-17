@@ -17,11 +17,16 @@ install: build
 test:
 	go test ./...
 
+# test-help runs the daemon-free command-surface tests: the help matrix, the
+# hidden-helper exclusion, and the --archive-helper marker protocol (STR-05).
 test-help:
-	go test ./cmd/dcontext -run 'TestHelp|TestHelper' -count=1
+	go test ./cmd/dcontext -run 'TestHelp|TestHelper|TestArchiveHelper' -count=1
 
 # test-e2e runs the automated UAT suite (unit + scenarios). No manual steps.
-test-e2e:
+# Depends on build: every scenario installs ./$(BINARY) into an isolated
+# DOCKER_CONFIG, so without this the suite either fails 28/28 on a clean tree
+# or — worse — silently validates a stale binary.
+test-e2e: build
 	bash scripts/uat/run.sh
 
 # test-all is the full gate: unit + e2e + vet.
