@@ -53,9 +53,11 @@ directory name is the canonical environment identity (`internal/registry/env.go`
 `env.json` carries a versioned schema (`EnvSchemaVersion = "1"`) with fields:
 `schemaVersion`, `name`, `version` (dind version string), `createdAt`, `status`
 (`creating` / `running` / `stopped` / `removed`), `previousContext` (captured
-at first activation), `port` (D-20 loopback claim), and `digest` (resolved
-dind image manifest digest). Writes are atomic (same-directory temp + fsync +
-rename + dir fsync) and the file is never world-writable (mode 0600).
+at first activation), `port` (D-20 loopback claim), `digest` (resolved
+dind image manifest digest), and `image` (curated image ref — written on the
+custom path only, empty on the default path, D-53). Writes are atomic
+(same-directory temp + fsync + rename + dir fsync) and the file is never
+world-writable (mode 0600).
 Reads never take the global lock; only state-mutating commands lock.
 
 ### Loopback port allocation
@@ -154,6 +156,20 @@ creating (ownership-aware, reverse creation order):
     `env.json` committed to `running`.
 12. **Success line** on stderr; stdout stays pure.
 
+**Custom branch (`--custom-image <name>`).** The steps above are the
+default path. With `--custom-image`, the pipeline diverges at three points:
+- **Step 3** resolves the name through the curated map (`internal/create/custom.go`,
+  a compile-time constant) instead of walking the host-version tag chain — the
+  full pinned ref (`ghcr.io/manprint/<name>:1.0.3`) is used as-is and host-version
+  pairing is skipped. The name is validated **before** any mutation, and the
+  error lists the valid names when it is unknown.
+- **Step 6** captures the digest post-pull from the pulled image's `RepoDigests`
+  (fail-closed: an empty digest fails create) rather than from the tag-chain
+  `DistributionInspect`.
+- **Step 11** records the env daemon's **actual** version (read over the TLS
+  verify client) plus the `image` ref into `env.json`; a host-vs-custom version
+  mismatch produces only a non-blocking stderr warning (D-51/D-59).
+
 ### Activate (`internal/lifecycle/activate.go`)
 
 Guard (env-var override check) and preconditions run before mutation. When
@@ -225,9 +241,13 @@ existing artifact is a hard error. Extraction happens inside the alpine
 helper (`--archive-helper extract`) into a sibling stage directory, then the
 stage is renamed into place. Image preflight (`preflightImage`) verifies the
 archived digest against the local image's repo digests, pulling the tagged
-`docker:<version>-dind` image only when absent; a pulled image is owned by the
-run and removed on rollback. After swap, the new context is created and the
-container started, with journaled rollback on every failure.
+image only when absent; the pulled ref comes from `imageReference`
+(`internal/lifecycle/import.go`): a custom env's recorded `env.Image` is used
+**verbatim** (so a custom archive rebuilds from its exact pinned ghcr ref),
+and the legacy `docker:<version>-dind` fallback applies only to old archives
+with no `image` field. A pulled image is owned by the run and removed on
+rollback. After swap, the new context is created and the container started,
+with journaled rollback on every failure.
 
 ## Host networking model and TLS
 
@@ -282,6 +302,7 @@ verification.
 | `dockerops.Host` | `internal/dockerops/dockerops.go` | pinned host-socket accessor implementing every consumer-side interface (list, lifecycle, create) |
 | `create.RunOptions` / `HostOps` / `CtxOps` / `Waiter` / `Verifier` | `internal/create/create.go` | consumer-side seams for the create pipeline |
 | `create.ResolveTag` / `create.ValidateName` / `create.WaitReady` | `internal/create/tag.go`, `name.go`, `wait.go` | tag-chain resolution, name validation, TLS readiness polling |
+| `create.CustomImageRef` / `create.CustomImageNames` / `create.ValidateCustomImage` | `internal/create/custom.go` | curated custom-image map (single source of truth), sorted name listing (help/error), exact-match validation before mutation |
 | `lifecycle.RunOptions` (+ `HostOps`, `CtxOps`, `StateOps`, `ArchiveOps`, `ImportHost`, `SnapshotHost`) | `internal/lifecycle/lifecycle.go` | injectable dependency seams for lifecycle orchestration |
 | `archive.Pack` / `archive.Inspect` / `archive.Extract` | `internal/archive/archive.go` | streaming PAX/zstd engine: validation pass, space accounting, rootfs-anchored extraction via `os.OpenRoot` |
 | `archive.SourceIdentity` / `archive.SpaceChecker` | `internal/archive/archive.go` | export source immutability anchor; statfs space checks |

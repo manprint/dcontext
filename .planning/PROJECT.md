@@ -16,10 +16,11 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
  - ✓ Create, TLS, version pairing, persistence, rollback — v1.0
  - ✓ Activate/deactivate/remove, guards, broken-state recovery — v1.0
  - ✓ Export/import tar.zstd, metadata safety, atomic rollback, locking — v1.0
+ - ✓ Custom-image create (curated map, pinned refs, digest capture, non-blocking version warning), help listing, import imageReference — v1.3
 
 ### Active
 
-- v1.3 custom-image: `create --custom-image <name>` selects from a curated, tested list of custom dind images — see `REQUIREMENTS.md`
+(none — all v1.3 requirements shipped; see `REQUIREMENTS.md`)
 
 ### Out of Scope
 
@@ -28,16 +29,16 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - Cluster multi-host / orchestrazione remota
 - Web UI o interfaccia grafica
 
-## Current Milestone: v1.3 custom-image (planning)
+## Current Milestone: v1.3 custom-image (shipped)
 
 **Goal:** Let users select a curated, tested custom dind image via `create --custom-image <name>`, preserving existing behavior, data streams, and safety guarantees.
 
 **Target features:**
-- `create --custom-image <name>` flag selecting from a built-in curated tested list; full image refs stay internal to the mapping
-- Curated list (verified present on GHCR): `dind-official-full` → `ghcr.io/manprint/dind-official-full:latest`; `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:latest`
-- Custom images used as-is (no host-version chain resolution); image digest captured at pull; stderr version-mismatch warning preserved (non-blocking)
-- `create --help` documents the flag and lists the tested custom images
-- Automated unit + e2e verification incl. a dedicated custom-image UAT scenario; suite stays clean/self-cleaning
+- [x] `create --custom-image <name>` flag selecting from a built-in curated tested list; full image refs stay internal to the mapping
+- [x] Curated list (verified present on GHCR): `dind-official-full` → `ghcr.io/manprint/dind-official-full:1.0.3`; `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:1.0.3`
+- [x] Custom images used as-is (no host-version chain resolution); image digest captured at pull; stderr version-mismatch warning preserved (non-blocking)
+- [x] `create --help` documents the flag and lists the tested custom images
+- [x] Automated unit + e2e verification incl. a dedicated custom-image UAT scenario; suite stays clean/self-cleaning
 
 ## Context
 
@@ -79,9 +80,9 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - **Vincolo hard:** nessun deliverable con `human_judgment: true` o `verification` vuota se esiste un modo per automatizzarlo. In caso contrario, motivazione obbligatoria.
 - **Nuovi comportamenti:** ogni nuova feature richiede il suo scenario `t-*.sh` (o unit test) PRIMA della chiusura del plan.
 
-## Current State: v1.3 planning started 2026-08-17
+## Current State: v1.3 shipped 2026-08-17
 
-**Result:** v1.2 shipped. v1.3 custom-image requirements captured in `REQUIREMENTS.md`; phase numbering continues at 11.
+**Result:** v1.2 shipped. v1.3 custom-image shipped — Phase 13 complete: custom-image UAT scenarios (t-31 create both names, t-32 no-daemon help matrix, t-33 roundtrip), ghcr PRE-FLIGHT + skip recording in the runner, and the docs sweep (D-61). All v1.3 requirements validated in `REQUIREMENTS.md`; phase numbering continues at 14.
 
 **Target features:**
 - create/activate/deactivate/list/remove ambienti dind con persistenza bind mount
@@ -116,4 +117,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-08-17 after starting v1.3 milestone*
+*Last updated: 2026-08-17 after shipping v1.3 milestone*
