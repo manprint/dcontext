@@ -15,7 +15,7 @@ v1.3 adds `create --custom-image <name>`, selecting from a built-in curated test
 
 - [x] **Phase 11: Curated Image Map and Resolution Contract** - Curated name→ref map as code constant, exact-match validation, pin policy, and import-substitution decision. (completed 2026-08-17)
 - [x] **Phase 12: Create Pipeline Branch and CLI Surface** - `--custom-image` flag, step-3 resolution branch, post-pull digest capture, env Image field, and import honoring recorded ref. (completed 2026-08-17)
-- [ ] **Phase 13: Custom-Image UAT and Quality Gates** - Dedicated custom-image e2e scenario, help-matrix extension, clean-host residue policy, and documentation.
+- [x] **Phase 13: Custom-Image UAT and Quality Gates** - Dedicated custom-image e2e scenario, help-matrix extension, clean-host residue policy, and documentation. (completed 2026-08-18)
 
 ## Phase Details
 
@@ -83,4 +83,4 @@ Plans:
 |-------|----------------|--------|---------------------|-----------|
 | 11. Curated Image Map and Resolution Contract | 1/1 | Complete    | — | 2026-08-17 |
 | 12. Create Pipeline Branch and CLI Surface | 2/2 | Complete    | — | 2026-08-17 |
-| 13. Custom-Image UAT and Quality Gates | 2/2 | In Progress| — |  |
+| 13. Custom-Image UAT and Quality Gates | 2/2 | Complete    | — | 2026-08-18 |
