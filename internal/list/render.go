@@ -10,6 +10,7 @@ import (
 // RenderTable writes the 7-column docker-style table (D-07/D-08):
 // NAME STATUS ACTIVE VERSION IMAGE SIZE CREATED; ACTIVE is "*" when the row
 // is active, empty otherwise. tabwriter padding matches docker context ls.
+// Output ends with a blank line so the shell prompt is not glued to the table.
 func RenderTable(w io.Writer, rows []Row) error {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tSTATUS\tACTIVE\tVERSION\tIMAGE\tSIZE\tCREATED")
@@ -21,7 +22,11 @@ func RenderTable(w io.Writer, rows []Row) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			r.Name, r.Status, active, r.Version, r.Image, r.Size, r.Created)
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, "\n")
+	return err
 }
 
 // jsonRow is the wire shape for RenderJSON: stable D-09 field names, active
