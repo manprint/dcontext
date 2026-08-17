@@ -335,6 +335,17 @@ func TestSpoolFromReaderRejectsNilReader(t *testing.T) {
 	}
 }
 
+func TestImageReferenceHonorsRecordedImage(t *testing.T) {
+	custom := registry.Env{Version: "29.7.2", Image: "ghcr.io/manprint/dind-official-full:1.0.3"}
+	if got := imageReference(custom); got != "ghcr.io/manprint/dind-official-full:1.0.3" {
+		t.Fatalf("Image must be honored verbatim (D-54), got %q", got)
+	}
+	legacy := registry.Env{Version: "29.7.2"} // no Image — pre-v1.3 archive
+	if got := imageReference(legacy); got != "docker:29.7.2-dind" {
+		t.Fatalf("legacy fallback required (D-37), got %q", got)
+	}
+}
+
 func TestImportWithNameOverrideUsesOverriddenName(t *testing.T) {
 	clearLifecycleEnv(t)
 	source := validImportSource(t, "original")

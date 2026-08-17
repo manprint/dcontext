@@ -337,6 +337,43 @@ func TestPackSkipsSpecialFilesInSourceTree(t *testing.T) {
 	}
 }
 
+func TestRoundTripPreservesRecordedImageAndDigest(t *testing.T) {
+	// CIM-13: export→import roundtrip must preserve the curated image ref
+	// (D-53 additive field) AND the recorded digest — readAuthoritativeEnv
+	// unmarshals the full Env struct, so both flow through Pack/Inspect.
+	source := t.TempDir()
+	ref := "ghcr.io/manprint/dind-official-full:1.0.3"
+	digest := "sha256:testdigest0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+	if err := registry.WriteEnv(filepath.Join(source, "env.json"), registry.Env{
+		SchemaVersion: registry.EnvSchemaVersion,
+		Name:          "alpha",
+		Image:         ref,
+		Digest:        digest,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	identity, err := CaptureSourceIdentity(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if err := Pack(source, "alpha", identity, &archive); err != nil {
+		t.Fatal(err)
+	}
+
+	inspection, err := Inspect(bytes.NewReader(archive.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inspection.Env.Image != ref {
+		t.Fatalf("Inspect must preserve env.Image (CIM-13), got %q want %q", inspection.Env.Image, ref)
+	}
+	if inspection.Env.Digest != digest {
+		t.Fatalf("Inspect must preserve env.Digest (CIM-13), got %q want %q", inspection.Env.Digest, digest)
+	}
+}
+
 func writeEnvFixture(t *testing.T, dir, name string) {
 	t.Helper()
 	env := registry.Env{SchemaVersion: registry.EnvSchemaVersion, Name: name, Version: "29.7.2", CreatedAt: time.Unix(10, 123456789), Status: "stopped"}
