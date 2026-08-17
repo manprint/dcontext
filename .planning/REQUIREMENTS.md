@@ -6,7 +6,7 @@
 
 ## Curated Image Map and Selection
 
-- [ ] **CIM-01** `create` accepts `--custom-image <name>`; a valid name selects the curated custom image (full ref used as-is); an absent flag keeps the existing host-version-paired dind behavior unchanged.
+- [x] **CIM-01** `create` accepts `--custom-image <name>`; a valid name selects the curated custom image (full ref used as-is); an absent flag keeps the existing host-version-paired dind behavior unchanged.
 - [x] **CIM-02** The curated name→ref map is a code constant in a pure package (`internal/create/custom.go`); it is the single source of truth for help, validation, and resolution; names are sorted and the list is non-empty (test-guarded).
 - [x] **CIM-03** Unknown `--custom-image` names fail hard before any mutation with a non-zero exit and a stderr message listing the valid choices; matching is exact and case-sensitive (no fuzzy/partial/implicit-latest fallback).
 - [ ] **CIM-04** The custom path uses the full internal ref as-is and skips the host-version tag chain; `ServerVersion` remains a best-effort read only for the mismatch warning.
@@ -18,13 +18,13 @@
 - [ ] **CIM-07** The stderr version-mismatch warning is preserved and non-blocking; it fails safe (omit warning and proceed) when the host version cannot be read on the custom path.
 - [x] **CIM-08** The digest-pin policy prefers versioned tags or digest-pinned refs over bare `:latest` in the curated map, and the chosen policy is documented.
 - [ ] **CIM-11** env.json gains an additive, omitempty `Image` field recording the curated image identity for provenance; no schema migration is required.
-- [ ] **CIM-12** Import of a custom environment rebuilds by its recorded image ref (no stock `docker:<Version>-dind` substitution), preserving image identity.
-- [ ] **CIM-13** Export→import roundtrip of a custom environment preserves image identity and digest.
+- [x] **CIM-12** Import of a custom environment rebuilds by its recorded image ref (no stock `docker:<Version>-dind` substitution), preserving image identity.
+- [x] **CIM-13** Export→import roundtrip of a custom environment preserves image identity and digest.
 
 ## Help and Validation
 
-- [ ] **CIM-09** `create --help` shows the `--custom-image` flag and lists the tested names sourced from the same curated map; help remains side-effect-free (no daemon contact, no registry query, no locks, no mutation — HLP-06).
-- [ ] **CIM-10** Validation precedence is fixed and tested: `--custom-image` name is validated first (cheap, no daemon), then the existing env-name validation (D-31 order preserved).
+- [x] **CIM-09** `create --help` shows the `--custom-image` flag and lists the tested names sourced from the same curated map; help remains side-effect-free (no daemon contact, no registry query, no locks, no mutation — HLP-06).
+- [x] **CIM-10** Validation precedence is fixed and tested: `--custom-image` name is validated first (cheap, no daemon), then the existing env-name validation (D-31 order preserved).
 
 ## Safety and Backward Compatibility
 
@@ -60,7 +60,7 @@
 
 | Requirement | Phase | Verification | Status |
 |---|---|---|---|
-| CIM-01 | Phase 12 | TBD | Pending |
+| CIM-01 | Phase 12 | TBD | Complete |
 | CIM-02 | Phase 11 | TBD | Complete |
 | CIM-03 | Phase 11 | TBD | Complete |
 | CIM-04 | Phase 12 | TBD | Pending |
@@ -68,11 +68,11 @@
 | CIM-06 | Phase 12 | TBD | Pending |
 | CIM-07 | Phase 12 | TBD | Pending |
 | CIM-08 | Phase 11 | TBD | Complete |
-| CIM-09 | Phase 12 | TBD | Pending |
-| CIM-10 | Phase 12 | TBD | Pending |
+| CIM-09 | Phase 12 | TBD | Complete |
+| CIM-10 | Phase 12 | TBD | Complete |
 | CIM-11 | Phase 12 | TBD | Pending |
-| CIM-12 | Phase 12 | TBD | Pending |
-| CIM-13 | Phase 12 | TBD | Pending |
+| CIM-12 | Phase 12 | TBD | Complete |
+| CIM-13 | Phase 12 | TBD | Complete |
 | CIM-14 | Phase 12 | TBD | Pending |
 | CIM-15 | Phase 12 | TBD | Pending |
 | CIM-16 | Phase 11 | TBD | Complete |

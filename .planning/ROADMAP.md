@@ -50,12 +50,12 @@ Plans:
   4. `create --help` lists the flag and tested names from the same map, side-effect-free; validation order (custom-image name, then env name) is fixed and tested.
   5. Import of a custom environment rebuilds by its recorded image ref (no stock-dind substitution), preserving image identity through export/import roundtrips.
 
-**Plans**: 2 plans
+**Plans**: 2/2 plans executed
 
 Plans:
 
-- [ ] 12-01-PLAN.md — custom-image pipeline branch: Env.Image field, HostOps PullImageState seam, step-3/6/11 branches, digest capture + fail-closed, default byte-identity (CIM-04, CIM-05, CIM-06, CIM-07, CIM-10, CIM-11, CIM-14, CIM-15, CIM-17)
-- [ ] 12-02-PLAN.md — CLI surface + import honoring: --custom-image flag, validation order, map-sourced help, imageReference by recorded ref, roundtrip (CIM-01, CIM-09, CIM-10, CIM-12, CIM-13, CIM-17)
+- [x] 12-01-PLAN.md — custom-image pipeline branch: Env.Image field, HostOps PullImageState seam, step-3/6/11 branches, digest capture + fail-closed, default byte-identity (CIM-04, CIM-05, CIM-06, CIM-07, CIM-10, CIM-11, CIM-14, CIM-15, CIM-17)
+- [x] 12-02-PLAN.md — CLI surface + import honoring: --custom-image flag, validation order, map-sourced help, imageReference by recorded ref, roundtrip (CIM-01, CIM-09, CIM-10, CIM-12, CIM-13, CIM-17)
 
 ### Phase 13: Custom-Image UAT and Quality Gates
 
@@ -77,5 +77,5 @@ Plans:
 | Phase | Plans Complete | Status | Verification Status | Completed |
 |-------|----------------|--------|---------------------|-----------|
 | 11. Curated Image Map and Resolution Contract | 1/1 | Complete    | — | 2026-08-17 |
-| 12. Create Pipeline Branch and CLI Surface | 0/0 | not_started | — | — |
+| 12. Create Pipeline Branch and CLI Surface | 2/2 | In Progress| — |  |
 | 13. Custom-Image UAT and Quality Gates | 0/0 | not_started | — | — |
