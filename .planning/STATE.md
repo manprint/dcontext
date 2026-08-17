@@ -3,10 +3,10 @@ gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: custom-image
 status: planning
-last_updated: "2026-08-17T17:39:17.052Z"
+last_updated: "2026-08-17T19:57:00.000Z"
 last_activity: 2026-08-17
 progress:
-  total_phases: 0
+  total_phases: 3
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
@@ -22,14 +22,14 @@ Total Phases: 3
 
 **Core Value:** Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo affidabile e trasparente, senza mai perdere dati né rompere il puntamento al demone.
 
-**Current Focus:** Phase 10 — cobra-help-quality-gates
+**Current Focus:** Phase 11 — curated-image-map-resolution-contract
 
 ## Current Position
 
 Phase: Not started (defining requirements)
 Plan: —
 Status: Defining requirements
-Last activity: 2026-08-17 — Milestone v1.3 started
+Last activity: 2026-08-17 — Milestone v1.3 roadmap regenerated (phases 11-13)
 
 ## Milestone Progress
 
@@ -38,6 +38,9 @@ Last activity: 2026-08-17 — Milestone v1.3 started
 | 8. Logging contract and construction | Complete | 1/1 |
 | 9. Command/orchestration instrumentation | Complete | 1/1 |
 | 10. Helper isolation and help acceptance | Complete | 1/1 |
+| 11. Curated Image Map and Resolution Contract | Not started | 0/0 |
+| 12. Create Pipeline Branch and CLI Surface | Not started | 0/0 |
+| 13. Custom-Image UAT and Quality Gates | Not started | 0/0 |
 
 ## Performance Metrics
 
