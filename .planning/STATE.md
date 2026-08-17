@@ -5,16 +5,15 @@ milestone_name: custom-image
 current_phase: 13
 current_phase_name: Custom-Image UAT and Quality Gates
 status: planning
-stopped_at: Completed 12-02-PLAN.md
-last_updated: "2026-08-17T20:54:44.898Z"
+stopped_at: Completed 13-01-PLAN.md
+last_updated: "2026-08-17T22:16:02.571Z"
 last_activity: 2026-08-17
-last_activity_desc: Phase 12 complete — pipeline branch (12-01) + CLI/import surface (12-02) executed
+last_activity_desc: 13-01 executed — run.sh PRE-FLIGHT probe + t-31/t-33 UAT scenarios
 progress:
-total_phases: 3
+  total_phases: 3
   completed_phases: 2
   total_plans: 5
-  completed_plans: 3
-  percent: 67
+  completed_plans: 4
 ---
 
 Total Phases: 3
@@ -31,9 +30,9 @@ Total Phases: 3
 ## Current Position
 
 Phase: 13 — Custom-Image UAT and Quality Gates
-Plan: Not started
-Status: Ready to plan
-Last activity: 2026-08-17 — Phase 12 complete, transitioned to Phase 13
+Plan: 01 — Complete (1/2 plans executed)
+Status: Ready to execute
+Last activity: 2026-08-17 — 13-01 executed: PRE-FLIGHT probe + t-31/t-33 scenarios (718faf4, 15cdfdd, 09ea863)
 
 ## Milestone Progress
 
@@ -62,6 +61,7 @@ Last activity: 2026-08-17 — Phase 12 complete, transitioned to Phase 13
 | Phase 11 P01 | 12 min | 2 tasks | 3 files |
 | Phase 12 P01 | 15 | 2 tasks | 3 files |
 | Phase 12 P02 | 12 min | 2 tasks | 6 files |
+| Phase 13 P13-01 | 5 min | 3 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -81,6 +81,8 @@ Last activity: 2026-08-17 — Phase 12 complete, transitioned to Phase 13
 - [Phase 12]: imageReference honors env.Image verbatim; legacy archives fall back to docker:<Version>-dind (D-54/D-37)
 - [Phase 12]: create --custom-image flag: RunE order Guard -> ValidateCustomImage -> ValidateName, pre-lock/pre-host (D-57/D-56)
 - [Phase 12]: help usage string built at construction from create.CustomImageNames() - single source of truth, side-effect-free (D-58)
+- [Phase 13]: Skip recording: scenario exit 77 -> {"status":"skip","reason":"ghcr unreachable"} in RESULTS.json + additive skipped counter; any skip reds the run (D-60, CIM-19) — Skip recording: scenario exit 77 -> {"status":"skip","reason":"ghcr unreachable"} in RESULTS.json + additive skipped counter; any skip reds the run (D-60, CIM-19)
+- [Phase 13]: t-31 asserts env.json image/digest/version contract for both curated names; stderr captured but warning presence never asserted (D-59) — t-31 asserts env.json image/digest/version contract for both curated names; stderr captured but warning presence never asserted (D-59)
 
 ### Todos
 
@@ -105,8 +107,8 @@ Last activity: 2026-08-17 — Phase 12 complete, transitioned to Phase 13
 
 ## Session Continuity
 
-**Last session:** 2026-08-17T20:37:08.358Z
-**Stopped at:** Completed 12-02-PLAN.md
+**Last session:** 2026-08-17T22:14:01.934Z
+**Stopped at:** Completed 13-01-PLAN.md
 **Resume file:** None
 
 **Last action:** Phase 11 plan 11-01 executed — 2 tasks committed (78fc5a4, c771cac), full suite green

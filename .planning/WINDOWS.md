@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 8
+open_count: 9
 waived_count: 0
 fixed_count: 0
-total_count: 8
-last_updated: 2026-08-14T09:06:36.378Z
+total_count: 9
+last_updated: 2026-08-17T22:17:23.068Z
 ---
 
 # Broken Windows Ledger
@@ -23,6 +23,7 @@ last_updated: 2026-08-14T09:06:36.378Z
 | 6 | 04 | deviation | internal/dockerops/archive_helper.go | 112 | Live Docker helper binds private immutable spool pathname because cross-process /proc fd bind fails; lifecycle retains descriptor-backed validation. | open |  | 2026-08-14T01:42:48.942Z |  |
 | 7 | 04 | deviation | scripts/uat/t-12-create-concurrent.sh | 1 | Early concurrent create UAT exposed transient daemon readiness failure; captured diagnostics and strengthened assertions. | open |  | 2026-08-14T09:06:36.302Z |  |
 | 8 | 04 | deviation | internal/registry/lock.go | 99 | Create lock initialization corrected to acquire shared global reservation before lock-parent setup. | open |  | 2026-08-14T09:06:36.378Z |  |
+| 9 | 13 | unrun-verify | scripts/uat/run.sh |  | Full UAT suite run deferred (live daemon + ghcr pull needed): RESULTS.json skip-recording spot-check and t-31/t-33 live runs must execute during end-of-phase verification | open |  | 2026-08-17T22:17:23.068Z |  |
 
 ````json
 [
@@ -120,6 +121,18 @@ last_updated: 2026-08-14T09:06:36.378Z
     "status": "open",
     "reason": "",
     "recorded_at": "2026-08-14T09:06:36.378Z",
+    "resolved_at": null
+  },
+  {
+    "id": 9,
+    "kind": "unrun-verify",
+    "phase": "13",
+    "file": "scripts/uat/run.sh",
+    "line": null,
+    "description": "Full UAT suite run deferred (live daemon + ghcr pull needed): RESULTS.json skip-recording spot-check and t-31/t-33 live runs must execute during end-of-phase verification",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-08-17T22:17:23.068Z",
     "resolved_at": null
   }
 ]
