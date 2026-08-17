@@ -59,7 +59,7 @@ func TestDisabledLevelsAndConcurrentIsolation(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if first.Len() != 0 || !strings.Contains(second.String(), `"command":"b"`) || strings.Contains(second.String(), `"command":"a"`) {
+	if first.Len() != 0 || !strings.Contains(second.String(), `"command": "b"`) || strings.Contains(second.String(), `"command": "a"`) {
 		t.Fatal("logger isolation or level filtering failed")
 	}
 	if FromContext(context.Background()) == nil {

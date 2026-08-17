@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -86,6 +87,34 @@ func TestPrettyWriterSkipsEmptyPayload(t *testing.T) {
 		}
 		if out.Len() != 0 {
 			t.Errorf("Write(%q) wrote %q; want nothing", input, out.String())
+		}
+	}
+}
+
+func TestNewPrettyPrintsEventRecord(t *testing.T) {
+	var out bytes.Buffer
+	logger, err := New(&out, Config{Level: "info"})
+	if err != nil {
+		t.Fatalf("New returned error: %v", err)
+	}
+
+	Event(logger, slog.LevelInfo, "list", "scan", "dev", "ok", 12, "")
+
+	got := out.String()
+	if !strings.Contains(got, "\n  \"") {
+		t.Errorf("New output missing newline-then-indent sequence; got:\n%s", got)
+	}
+	if !strings.HasSuffix(got, "}\n\n") {
+		t.Errorf("New output must end with record newline + blank line (}\n\n); got:\n%s", got)
+	}
+	recordPortion := strings.TrimSuffix(got, "\n\n")
+	var record map[string]any
+	if err := json.Unmarshal([]byte(recordPortion), &record); err != nil {
+		t.Fatalf("New output not valid JSON: %v\n%s", err, recordPortion)
+	}
+	for _, key := range []string{"command", "operation", "environment", "result", "duration_ms"} {
+		if _, ok := record[key]; !ok {
+			t.Errorf("record missing key %q; record: %v", key, record)
 		}
 	}
 }

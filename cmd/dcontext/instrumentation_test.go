@@ -28,7 +28,7 @@ func TestInstrumentCommandEmitsOutcomeAndPreservesError(t *testing.T) {
 		t.Fatalf("error identity changed: got %v", got)
 	}
 	line := logs.String()
-	for _, field := range []string{`"command":"list"`, `"operation":"list"`, `"result":"error"`, `"error_class":"operation_failed"`, `"duration_ms":`} {
+	for _, field := range []string{`"command": "list"`, `"operation": "list"`, `"result": "error"`, `"error_class": "operation_failed"`, `"duration_ms":`} {
 		if !strings.Contains(line, field) {
 			t.Fatalf("missing %s in %s", field, line)
 		}
@@ -49,7 +49,7 @@ func TestInstrumentCommandSuccessUsesInfo(t *testing.T) {
 	if err := cmd.RunE(cmd, nil); err != nil {
 		t.Fatal(err)
 	}
-	if stdout.String() != "data\n" || !strings.Contains(logs.String(), `"result":"ok"`) || !strings.Contains(logs.String(), slog.LevelInfo.String()) {
+	if stdout.String() != "data\n" || !strings.Contains(logs.String(), `"result": "ok"`) || !strings.Contains(logs.String(), slog.LevelInfo.String()) {
 		t.Fatalf("stream or outcome changed: stdout=%q logs=%s", stdout.String(), logs.String())
 	}
 }

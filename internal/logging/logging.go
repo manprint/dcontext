@@ -59,7 +59,7 @@ func New(w io.Writer, config Config) (*slog.Logger, error) {
 	if w == nil {
 		return nil, errors.New("logging writer is required")
 	}
-	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level})), nil
+	return slog.New(slog.NewJSONHandler(&prettyWriter{w: w}, &slog.HandlerOptions{Level: level})), nil
 }
 
 func With(ctx context.Context, logger *slog.Logger) context.Context {
