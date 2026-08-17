@@ -8,10 +8,12 @@ import (
 
 // curatedImages is the single source of truth for help, validation, and
 // resolution (CIM-02). Full refs stay internal to this package — never
-// exposed in help or list output. Tag pin: versioned 1.0.3, not latest
-// (CIM-08 digest-pin policy; both tags live-verified on GHCR 2026-08-17).
-// Post-pull digest capture (repoDigests, fail-closed on empty) is the
-// Phase 12 rule — see the Digest-Pin Policy record in 11-01-PLAN.md.
+// exposed in help or list output. Tag pin: versioned 1.0.3, never the
+// floating tag (CIM-08 digest-pin policy; both tags live-verified on GHCR
+// 2026-08-17). Post-pull digest capture (repoDigests, fail-closed on
+// empty) is the Phase 12 rule — see the Digest-Pin Policy record in the
+// phase plan. This map is compile-time constant by convention: consumers
+// must never mutate it; accessors are the only read path.
 var curatedImages = map[string]string{
 	"dind-official-full":         "ghcr.io/manprint/dind-official-full:1.0.3",
 	"dind-official-full-minimal": "ghcr.io/manprint/dind-official-full-minimal:1.0.3",

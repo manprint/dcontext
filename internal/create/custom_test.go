@@ -1,6 +1,7 @@
 package create
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -51,6 +52,9 @@ func TestCustomImageRefResolvesAllNames(t *testing.T) {
 			t.Fatalf("CustomImageRef(%q) = empty ref, want non-empty", name)
 		}
 	}
+	if ref, ok := CustomImageRef("bogus"); ok {
+		t.Fatalf("CustomImageRef(bogus) = (%q, true), want ok=false", ref)
+	}
 }
 
 // TestValidateCustomImageValid: both exact curated names validate with nil
@@ -70,6 +74,10 @@ func TestValidateCustomImageUnknownListsChoices(t *testing.T) {
 	err := ValidateCustomImage("bogus")
 	if err == nil {
 		t.Fatal("ValidateCustomImage(bogus) = nil, want error")
+	}
+	shape := fmt.Sprintf("invalid custom image %q: must be one of [", "bogus")
+	if !strings.HasPrefix(err.Error(), shape) {
+		t.Errorf("error %q must match D-33 shape %q", err, shape)
 	}
 	for _, name := range CustomImageNames() {
 		if !strings.Contains(err.Error(), name) {
