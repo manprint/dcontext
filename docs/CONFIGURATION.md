@@ -54,9 +54,11 @@ is `"1"` (`EnvSchemaVersion`); the field set is locked (`internal/registry/env.g
 | PreviousContext | `previousContext` | string | Docker context active before the first `activate`; `"default"` when the default context was current |
 | Port | `port` | int | Loopback TCP port the env daemon listens on (`127.0.0.1:<port>`) |
 | Digest | `digest` | string | Resolved dind image manifest digest (index digest, from `DistributionInspect`) |
+| Image | `image` | string | Curated image ref the env was created from (D-53); written on the custom path only, empty on the default path (`omitempty`) |
 
 `port` and `digest` are additive fields (D-34/D-35): env.json files written
-before they existed scan cleanly (both are `omitempty`).
+before they existed scan cleanly (both are `omitempty`). `image` is likewise
+additive (D-53) — absent on every default-path env.
 
 Example:
 
@@ -88,6 +90,21 @@ host running 29.7 resolves `docker:29.7-dind`. The winning tag's index digest
 is captured into `env.json`. If the whole chain is missing, create fails with
 an error naming every tried candidate.
 <!-- VERIFY: the docker:<X.Y.Z>-dind / docker:<X.Y>-dind / docker:<X>-dind tags must be present in the configured registry (default: Docker Hub) for create to succeed; availability of specific versions (e.g. docker:29.7.2-dind) depends on the registry's published tags -->
+
+On the **custom path**, `create --custom-image <name>` skips the tag chain
+entirely and resolves the name through the curated map (a compile-time
+constant, `internal/create/custom.go`):
+
+- `dind-official-full` → `ghcr.io/manprint/dind-official-full:1.0.3`
+- `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:1.0.3`
+
+The full pinned ref is used as-is — the host daemon version is never paired
+with it. The manifest digest is captured post-pull from the image's
+`RepoDigests` (fail-closed: an empty digest fails create), and `env.json`
+`version` records the environment daemon's **actual** version instead of the
+host-resolved tag. Host-version pairing does not apply on the custom path; a
+host-vs-custom version mismatch produces a **non-blocking** stderr warning,
+never a failure.
 
 ## TLS configuration
 
@@ -168,7 +185,7 @@ redacted. stdout remains reserved for list rendering and export archives.
 |---------|-------|
 | all commands | `--log-level string` (persistent, `cmd/dcontext/root.go`) |
 | `dcontext list` | `--format table|json` (default `table`), `-q`/`--quiet` (names only, wins over `--format`) |
-| `dcontext create <name>` | none beyond the persistent flag — port is auto-allocated (D-21), image tag auto-resolved |
+| `dcontext create <name>` | none beyond the persistent flag — port is auto-allocated (D-21), image tag auto-resolved; `--custom-image string` selects a curated custom image (validated before any mutation; help lists the valid names) |
 | `activate` / `deactivate` | none beyond the persistent flag (positional arg only) |
 | `dcontext export <name>` | `--stdout` (write the archive to stdout for piping instead of a file in the working directory) |
 | `dcontext remove <name>` | `-f`/`--force` (remove even if active or broken; also bypasses the confirmation prompt) |

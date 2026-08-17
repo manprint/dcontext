@@ -57,6 +57,28 @@ implicit `latest`), allocates a free loopback port from 2375–3374, generates
 TLS certificates, starts the daemon, and registers a `dcontext-demo` Docker
 context. State lives under `~/.dcontext/environments/demo/`.
 
+### Custom images
+
+Instead of the host-version-paired default image, `create` accepts a curated
+custom image by name:
+
+```bash
+docker dcontext create --custom-image <name> <env>
+```
+
+The two curated names are `dind-official-full` and
+`dind-official-full-minimal`; `docker dcontext create --help` lists them.
+They resolve to pinned refs (never the floating `latest` tag):
+
+- `dind-official-full` → `ghcr.io/manprint/dind-official-full:1.0.3`
+- `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:1.0.3`
+
+On the custom path, `env.json` records the image ref, the post-pull `sha256:`
+manifest digest, and the environment daemon's **actual** version (the host
+daemon version is not paired with the image). If the host daemon version and
+the custom image's version differ, a warning may appear on stderr — it is
+non-blocking, and `create` succeeds either way.
+
 ## Basic workflow: create → activate → use → deactivate
 
 ```bash
@@ -166,6 +188,11 @@ docker dcontext remove -f demo
   `latest` fallback.
 - **Name rejected.** Environment names must match `[a-z0-9._-]`, be at most
   63 chars, and must not start with the `dcontext-` prefix.
+- **Unknown custom image rejected.** `create --custom-image <name>` fails
+  with `invalid custom image "<name>": must be one of [dind-official-full
+  dind-official-full-minimal]` when the name is not curated; the valid names
+  are also listed by `create --help`. Nothing is created on failure — no env
+  dir, no container, no context.
 
 ## Next steps
 

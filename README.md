@@ -57,6 +57,9 @@ docker dcontext --help
 # Create an environment (name must use lowercase letters, digits, '.', '_' or '-', max 63 chars)
 docker dcontext create demo
 
+# Or create from a curated custom image (see CONFIGURATION.md for the full map)
+docker dcontext create --custom-image dind-official-full demo
+
 # List environments (table, json, or quiet names only)
 docker dcontext list
 docker dcontext list --format json
