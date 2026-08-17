@@ -26,7 +26,8 @@ const EnvSchemaVersion = "1"
 // The field set is locked by decisions D-02 + D-34: schemaVersion, name,
 // version, createdAt, status, previousContext, port, digest. The D-34 fields
 // (port, digest) are additive (A3): Phase 1 env.json files without them still
-// scan clean via omitempty.
+// scan clean via omitempty. D-53 adds image (custom-path only, D-34
+// precedent — additive, no schema bump).
 type Env struct {
 	// SchemaVersion is the env.json schema version (EnvSchemaVersion).
 	SchemaVersion string `json:"schemaVersion,omitempty"`
@@ -44,4 +45,7 @@ type Env struct {
 	Port int `json:"port,omitempty"`
 	// Digest is the resolved dind image manifest digest (D-35).
 	Digest string `json:"digest,omitempty"`
+	// Image is the curated image ref the env was created from (D-53).
+	// Written on the custom path only; empty on the default path.
+	Image string `json:"image,omitempty"`
 }

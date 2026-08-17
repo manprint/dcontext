@@ -37,6 +37,9 @@ type RunOptions struct {
 	// PortReserve optionally allocates and holds a cross-process port
 	// reservation through the daemon bind handoff.
 	PortReserve func() (int, func(), error)
+	// CustomImage selects a curated image by name instead of the
+	// host-version-paired dind image (D-55). Empty = default path.
+	CustomImage string
 }
 
 // HostOps is the host-daemon surface the create pipeline needs. dockerops.Host
@@ -45,6 +48,7 @@ type HostOps interface {
 	ServerVersion(ctx context.Context) (client.ServerVersionResult, error)
 	DistributionInspect(ctx context.Context, ref string) (client.DistributionInspectResult, error)
 	PullImage(ctx context.Context, ref string, w io.Writer) error
+	PullImageState(ctx context.Context, ref string, w io.Writer) (dockerops.ImageState, error)
 	RunContainer(ctx context.Context, cfg client.ContainerCreateOptions) (string, error)
 	RemoveContainer(ctx context.Context, id string) error
 	ContainerExists(ctx context.Context, name string) (bool, error)
@@ -133,7 +137,13 @@ const stateHint = "left in state 'creating' (data preserved — inspect with 'do
 func Run(ctx context.Context, root, name string, opts RunOptions) error {
 	opts = opts.withDefaults()
 
-	// 1. Validation first — before ANY state mutation (D-31).
+	// 1. Validation first — before ANY state mutation (D-31). Custom-image
+	// name first (D-57: cheap, no daemon), then env name.
+	if opts.CustomImage != "" {
+		if err := ValidateCustomImage(opts.CustomImage); err != nil {
+			return err
+		}
+	}
 	if err := ValidateName(name); err != nil {
 		return err
 	}
@@ -163,15 +173,31 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 		return fmt.Errorf("context '%s' already exists", ctxName)
 	}
 
-	// 3. Host version + resolved tag chain (D-35) — never implicit latest.
-	sv, err := opts.Host.ServerVersion(ctx)
-	if err != nil {
-		return fmt.Errorf("read host version: %w", err)
-	}
-	hostVersion := sv.Version
-	tag, digest, err := ResolveTag(ctx, resolverDistributor{opts.Host}, hostVersion)
-	if err != nil {
-		return err
+	// 3. Resolution branch (D-49/D-50): custom path uses the curated ref
+	// as-is (no host-version chain, no daemon contact at resolution);
+	// default path keeps the host-version chain, byte-identical.
+	var imageRef string
+	digest := ""
+	hostVersion := "" // default path only; custom path re-reads best-effort at step 11
+	var tag string    // default path only; custom path records the actual env version
+	custom := opts.CustomImage != ""
+	if custom {
+		ref, ok := CustomImageRef(opts.CustomImage)
+		if !ok {
+			return ValidateCustomImage(opts.CustomImage) // D-56 defense in depth; unreachable after top-of-Run check
+		}
+		imageRef = ref
+	} else {
+		sv, err := opts.Host.ServerVersion(ctx)
+		if err != nil {
+			return fmt.Errorf("read host version: %w", err)
+		}
+		hostVersion = sv.Version
+		tag, digest, err = ResolveTag(ctx, resolverDistributor{opts.Host}, hostVersion)
+		if err != nil {
+			return err
+		}
+		imageRef = "docker:" + tag + "-dind"
 	}
 
 	// 4. Allocate the loopback port (D-20). Production callers hold a
@@ -192,7 +218,6 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 
 	certDir := filepath.Join(envDir, "certs")
 	dataDir := filepath.Join(envDir, "data")
-	imageRef := "docker:" + tag + "-dind"
 
 	// 5. Write-ahead (D-28): env.json(creating) precedes EVERY external
 	// mutation. The env dir is created here and is NEVER deleted afterwards
@@ -203,11 +228,20 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 	env := registry.Env{
 		SchemaVersion: registry.EnvSchemaVersion,
 		Name:          name,
-		Version:       tag,
 		CreatedAt:     time.Now().UTC(),
 		Status:        "creating",
 		Port:          port,
-		Digest:        digest,
+	}
+	if custom {
+		// D-53: the curated full ref is recorded at construction. Version and
+		// Digest stay ABSENT in the transient creating write (omitempty; D-41
+		// — no empty string, no placeholder; both are filled post-pull/
+		// post-verify). JSON field order is defined by the struct, so the
+		// default path below stays byte-identical to today.
+		env.Image = imageRef
+	} else {
+		env.Version = tag
+		env.Digest = digest
 	}
 	if err := registry.WriteEnv(filepath.Join(envDir, "env.json"), env); err != nil {
 		return fmt.Errorf("write env.json: %w", err)
@@ -246,8 +280,33 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 	// D-35 — never latest). ContainerCreate does not pull absent images, so
 	// this explicit pull must precede the bootstrap image use. Progress goes to
 	// stderr to preserve stdout purity.
-	if err := opts.Host.PullImage(ctx, imageRef, opts.Stderr); err != nil {
-		return rollback(fmt.Errorf("pull %s: %w", imageRef, err))
+	if custom {
+		// D-49: post-pull digest capture from the pulled artifact's
+		// RepoDigests. PullImageState = PullImage + InspectImage (the extra
+		// inspect stays off the default path — D-50). A pull yielding no
+		// RepoDigests fails closed BEFORE any container mutation (D-41: an
+		// empty digest must never reach env.json).
+		state, err := opts.Host.PullImageState(ctx, imageRef, opts.Stderr)
+		if err != nil {
+			return rollback(fmt.Errorf("pull %s: %w", imageRef, err))
+		}
+		d, ok := repoDigestOf(state.RepoDigests)
+		if !ok {
+			// D-41: fail closed — empty digest must not reach env.json.
+			return rollback(fmt.Errorf("pull %s: no digest captured (RepoDigests empty)", imageRef))
+		}
+		digest = d
+		env.Digest = digest
+		// D-28/D-41 resolution: persist the digest immediately while still
+		// "creating" — a crash after the pull leaves a digest-carrying record;
+		// the empty-digest invariant never reaches env.json.
+		if err := registry.WriteEnv(filepath.Join(envDir, "env.json"), env); err != nil {
+			return rollback(fmt.Errorf("write env.json: %w", err))
+		}
+	} else {
+		if err := opts.Host.PullImage(ctx, imageRef, opts.Stderr); err != nil {
+			return rollback(fmt.Errorf("pull %s: %w", imageRef, err))
+		}
 	}
 
 	// 7. Bootstrap certs FIRST (D-22, Pattern 1): the official entrypoint
@@ -294,8 +353,18 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 	if err != nil {
 		return rollback(fmt.Errorf("verify environment: %w", err))
 	}
-	recordedVersion := tag
-	if envVersion != hostVersion {
+	recordedVersion := envVersion
+	if !custom {
+		recordedVersion = tag
+	}
+	if custom {
+		// D-52: best-effort host read — failure omits the warning, never aborts.
+		if sv, err := opts.Host.ServerVersion(ctx); err == nil {
+			if sv.Version != envVersion {
+				fmt.Fprintf(opts.Stderr, "warning: env daemon version %s does not match host %s (recorded actual)\n", envVersion, sv.Version)
+			}
+		}
+	} else if envVersion != hostVersion {
 		fmt.Fprintf(opts.Stderr, "warning: env daemon version %s does not match host %s (recorded actual)\n", envVersion, hostVersion)
 		recordedVersion = envVersion
 	}
@@ -312,4 +381,17 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 	// 12. Success line (stderr; stdout stays pure).
 	fmt.Fprintf(opts.Stderr, "environment '%s' ready on 127.0.0.1:%d (version %s, digest %.12s…)\n", name, port, recordedVersion, digest)
 	return nil
+}
+
+// repoDigestOf returns the first RepoDigests entry's digest suffix
+// ("ref@sha256:…" → "sha256:…"). ok=false when no entry carries a digest.
+// The suffix form matches import's verifyImageState contract
+// (candidate == digest || strings.HasSuffix(candidate, "@"+digest)).
+func repoDigestOf(rd []string) (string, bool) {
+	for _, candidate := range rd {
+		if _, d, ok := strings.Cut(candidate, "@"); ok && d != "" {
+			return d, true
+		}
+	}
+	return "", false
 }

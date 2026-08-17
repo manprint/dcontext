@@ -27,20 +27,22 @@ var tWriter *testing.T
 // ─── fakes (PATTERNS L283-299: error-injection maps) ───
 
 type fakeHost struct {
-	sv        client.ServerVersionResult
-	svErr     error
-	dist      client.DistributionInspectResult
-	distErr   error
-	pullErr   error
-	coldImage bool
-	pullSeen  bool
-	runErr    map[string]error // keyed by container name
-	rmErr     error
-	exists    map[string]bool
-	pulled    []string
-	created   []string
-	removed   []string
-	events    []string
+	sv            client.ServerVersionResult
+	svErr         error
+	dist          client.DistributionInspectResult
+	distErr       error
+	pullErr       error
+	coldImage     bool
+	pullSeen      bool
+	pullState     dockerops.ImageState
+	pullStateSeen bool
+	runErr        map[string]error // keyed by container name
+	rmErr         error
+	exists        map[string]bool
+	pulled        []string
+	created       []string
+	removed       []string
+	events        []string
 }
 
 func (f *fakeHost) ServerVersion(context.Context) (client.ServerVersionResult, error) {
@@ -59,6 +61,21 @@ func (f *fakeHost) PullImage(_ context.Context, ref string, _ io.Writer) error {
 	}
 	f.pullSeen = true
 	return nil
+}
+
+// PullImageState mirrors PullImage plus the post-pull inspect: it appends a
+// distinct event, records the ref, sets pullStateSeen, and returns the fake's
+// pullState. pullSeen is also set on success for the coldImage bootstrap guard
+// parity (TestRunMissingImagePullsBeforeBootstrap).
+func (f *fakeHost) PullImageState(_ context.Context, ref string, _ io.Writer) (dockerops.ImageState, error) {
+	f.events = append(f.events, "pullstate:"+ref)
+	f.pulled = append(f.pulled, ref)
+	f.pullStateSeen = true
+	if f.pullErr != nil {
+		return dockerops.ImageState{}, f.pullErr
+	}
+	f.pullSeen = true // coldImage bootstrap guard parity
+	return f.pullState, nil
 }
 
 // RunContainer records the requested name and returns an ID derived from it
@@ -138,8 +155,11 @@ func testOpts(t *testing.T) (RunOptions, *fakeHost, *fakeCtx, *strings.Builder) 
 	t.Helper()
 	tWriter = t
 	h := &fakeHost{
-		sv:     client.ServerVersionResult{Version: "29.7.2"},
-		dist:   client.DistributionInspectResult{DistributionInspect: registry.DistributionInspect{Descriptor: ocispec.Descriptor{Digest: testDigest2}}},
+		sv:   client.ServerVersionResult{Version: "29.7.2"},
+		dist: client.DistributionInspectResult{DistributionInspect: registry.DistributionInspect{Descriptor: ocispec.Descriptor{Digest: testDigest2}}},
+		pullState: dockerops.ImageState{Exists: true, RepoDigests: []string{
+			"ghcr.io/manprint/dind-official-full@sha256:bb80d0b69e435d12b88a4fcd0e76ce1375ab11a4e0c4a3f1d5c9c8d7e6b5a4c3",
+		}},
 		runErr: map[string]error{},
 		exists: map[string]bool{},
 	}
@@ -230,6 +250,42 @@ func TestRunSuccess(t *testing.T) {
 	}
 	if got := strings.Join(h.events, ","); got != "pull:docker:29.7.2-dind,run:dcontext-testenv-bootstrap,run:dcontext-testenv" {
 		t.Fatalf("must pull before bootstrap, got %v", got)
+	}
+	if !strings.Contains(stderr.String(), "environment 'testenv' ready on 127.0.0.1:23999") {
+		t.Fatalf("missing success line, got: %s", stderr.String())
+	}
+}
+
+// ─── custom-image path (CIM-04/CIM-05/CIM-06, D-48/D-49/D-53) ───
+
+func TestRunCustomImageSuccess(t *testing.T) {
+	root := t.TempDir()
+	opts, h, _, stderr := testOpts(t)
+	opts.CustomImage = "dind-official-full"
+	opts.Verify = fakeVerifier{version: "29.7.2", driver: "overlayfs"}
+
+	if err := Run(context.Background(), root, "testenv", opts); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	env := readEnv(t, filepath.Join(root, "testenv", "env.json"))
+	if env.Status != "running" {
+		t.Fatalf("status must be running, got %q", env.Status)
+	}
+	if env.Version != "29.7.2" {
+		t.Fatalf("custom path must record ACTUAL env version (D-48), got %q", env.Version)
+	}
+	if want := "ghcr.io/manprint/dind-official-full:1.0.3"; env.Image != want {
+		t.Fatalf("Image must record the full curated ref (D-53), got %q want %q", env.Image, want)
+	}
+	if env.Digest == "" || !strings.HasPrefix(env.Digest, "sha256:") {
+		t.Fatalf("digest must be captured post-pull from RepoDigests (CIM-05), got %q", env.Digest)
+	}
+	// The custom pull goes through PullImageState with the FULL ref, never docker:*-dind.
+	if got := strings.Join(h.pulled, ","); got != "ghcr.io/manprint/dind-official-full:1.0.3" {
+		t.Fatalf("custom path must pull the curated ref as-is (CIM-04), got %v", h.pulled)
+	}
+	if h.pullStateSeen != true {
+		t.Fatal("custom path must use PullImageState (post-pull digest)")
 	}
 	if !strings.Contains(stderr.String(), "environment 'testenv' ready on 127.0.0.1:23999") {
 		t.Fatalf("missing success line, got: %s", stderr.String())
