@@ -787,7 +787,7 @@ func TestImageReferenceHonorsRecordedImage(t *testing.T) {
 | A5 | `cmd/dcontext` needs `fmt`/`strings` imports added (currently imports context/cobra/contextops/create/lifecycle/registry only) | Pattern 5 | NEGLIGIBLE — stdlib; verified import block `[VERIFIED: cmd/dcontext/create.go:3-12]` |
 | A6 | The list display fallback `row.Image = "docker:" + env.Version + "-dind"` (`list.go:76`) stays untouched for custom envs | Out of scope | LOW — display-only artifact (container-missing hint); `Image` display provenance is explicitly deferred in CONTEXT; noted here so the planner does not scope-creep |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **HostOps seam shape: extend `PullImage` vs new `PullImageState` method?**
    - What we know: `dockerops.Host.PullImageState` exists `[VERIFIED: dockerops.go:137-142]`; lifecycle uses the `ImageHost` type-assertion pattern `[VERIFIED: lifecycle.go:83-88]`; `create.HostOps` has exactly two implementers.
@@ -810,7 +810,7 @@ func TestImageReferenceHonorsRecordedImage(t *testing.T) {
 5. **Custom-path creating-state `env.Version` is empty until step 11**
    - What we know: on the default path the creating write carries the resolved tag; on the custom path the version is only known after boot verify.
    - What's unclear: whether any consumer treats a `"creating"` env with empty `Version` as an error.
-   - Recommendation: accept — `"creating"` is the documented transitional/failure state (`create.go:125-127`), list/scan tolerate it, and the final write populates the version. No fabrication (would violate D-48). Open — planner should not add placeholder logic.
+   - Recommendation: accept — `"creating"` is the documented transitional/failure state (`create.go:125-127`), list/scan tolerate it, and the final write populates the version. No fabrication (would violate D-48). RESOLVED: plans implement exactly this (12-01 Task 1 step 5 sets only `Image` on the custom arm; Version/Digest absent in the creating write — no placeholder logic).
 
 ## Environment Availability
 
