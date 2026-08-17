@@ -30,7 +30,7 @@ Total Phases: 3
 Phase: Milestone v1.2 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-08-15 — Milestone v1.2 completed and archived
+Last activity: 2026-08-17 - Completed quick task 260817-oi4: Fix JSON output formatting in docker dcontext commands: blank line after command output, pretty-printed JSON, blank line after JSON
 
 ## Milestone Progress
 
@@ -76,6 +76,12 @@ Last activity: 2026-08-15 — Milestone v1.2 completed and archived
 ### Blockers
 
 - None.
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 260817-oi4 | Fix JSON output formatting in docker dcontext commands: blank line after command output, pretty-printed JSON, blank line after JSON | 2026-08-17 | 1f744bf | [260817-oi4-fix-json-output-formatting-in-docker-dco](./quick/260817-oi4-fix-json-output-formatting-in-docker-dco/) |
 
 ### Roadmap Evolution
 
