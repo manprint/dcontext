@@ -14,25 +14,25 @@ Phase 11 locks the custom-image contract BEFORE implementation: the curated name
 ## Implementation Decisions
 
 ### Import-Substitution Policy
-- Custom env export→import preserves image identity: env.json gains an additive, omitempty `Image` field; import pulls by the recorded ref verbatim (import.go:638 no longer derives image from `Version` alone).
-- Import path: when `Image` field is absent (legacy archives), fall back to `docker:<Version>-dind` (backward compatible).
-- Recorded ref validated at import using the same digest-mismatch check; ref parsed with `distribution/reference` grammar (test-time validation only).
+- **D-36:** Custom env export→import preserves image identity: env.json gains an additive, omitempty `Image` field; import pulls by the recorded ref verbatim (import.go:638 no longer derives image from `Version` alone).
+- **D-37:** Import path: when `Image` field is absent (legacy archives), fall back to `docker:<Version>-dind` (backward compatible).
+- **D-38:** Recorded ref validated at import using the same digest-mismatch check; ref parsed with `distribution/reference` grammar (test-time validation only).
 
 ### Digest-Pin Policy
-- Digest captured POST-pull from the local image (`RepoDigests`) — records what actually ran; never pre-pull inspect (avoids TOCTOU).
-- Curated refs prefer versioned tags (e.g. 1.0.3) or digest-pinned refs over bare `:latest`.
-- A pull producing no RepoDigests fails closed with rollback (digest is a D-35 invariant; empty digest must not reach env.json).
+- **D-39:** Digest captured POST-pull from the local image (`RepoDigests`) — records what actually ran; never pre-pull inspect (avoids TOCTOU).
+- **D-40:** Curated refs prefer versioned tags (e.g. 1.0.3) or digest-pinned refs over bare `:latest`.
+- **D-41:** A pull producing no RepoDigests fails closed with rollback (digest is a D-35 invariant; empty digest must not reach env.json).
 
 ### Curated Map Contract
-- Curated name→ref map is a code constant in a new pure package `internal/create/custom.go` — single source of truth for help, validation, and resolution.
-- Two entries: `dind-official-full` → `ghcr.io/manprint/dind-official-full:<versioned-tag>`, `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:<versioned-tag>`; names sorted; non-empty-list unit test.
-- Help lists names from the same map constant via flag usage string; side-effect-free (HLP-06) — never resolved at help time.
-- Unknown name → hard error listing valid choices, exact case-sensitive match, before ANY mutation (D-31), non-zero exit, stderr. No fuzzy/partial/implicit-latest fallback.
+- **D-42:** Curated name→ref map is a code constant in a new pure package `internal/create/custom.go` — single source of truth for help, validation, and resolution.
+- **D-43:** Two entries: `dind-official-full` → `ghcr.io/manprint/dind-official-full:<versioned-tag>`, `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:<versioned-tag>`; names sorted; non-empty-list unit test.
+- **D-44:** Help lists names from the same map constant via flag usage string; side-effect-free (HLP-06) — never resolved at help time.
+- **D-45:** Unknown name → hard error listing valid choices, exact case-sensitive match, before ANY mutation (D-31), non-zero exit, stderr. No fuzzy/partial/implicit-latest fallback.
 
 ### env.json & Edge Behaviors
-- Additive `Image` field, omitempty, no schema bump (D-34 precedent) — provenance for list/inspect/import.
-- Host-version read failure on custom path → best-effort: omit warning, proceed (custom create does not abort because the warning can't be computed).
-- `env.Version` = actual env daemon version (e.g. 29.7.2), not a host-paired tag; warning text unchanged, non-blocking.
+- **D-46:** Additive `Image` field, omitempty, no schema bump (D-34 precedent) — provenance for list/inspect/import.
+- **D-47:** Host-version read failure on custom path → best-effort: omit warning, proceed (custom create does not abort because the warning can't be computed).
+- **D-48:** `env.Version` = actual env daemon version (e.g. 29.7.2), not a host-paired tag; warning text unchanged, non-blocking.
 
 ### Claude's Discretion
 - Exact error message wording for unknown-name (follow docker CLI error style).

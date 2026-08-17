@@ -385,22 +385,25 @@ func TestValidateCustomImageCaseSensitive(t *testing.T) {
 | A3 | `go get github.com/distribution/reference@v0.6.0` performs only the indirect→direct block move with zero module-graph change | Standard Stack | VERY LOW — same version already resolved in go.mod/go.sum; worst case the tool re-adds `// indirect` if no code imports it yet (aesthetic, not functional); implementation order: write custom_test.go importing it first, then `go mod tidy` promotes it |
 | A4 | Multi-arch digest semantics (index vs platform manifest) for the custom path | Policy Records | LOW for Phase 11 — consumers treat digest as opaque (list/export metadata); consistency matters more than level; Phase 12 captures RepoDigests (platform-level for the pulled platform); no re-decision needed in Phase 11 |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Exact error wording for unknown-name**
    - What we know: D-33 requires actionable errors naming the violated rule; `ValidateName` uses `invalid environment name %q: …` (`[VERIFIED: internal/create/name.go:36-46]`); FEATURES.md suggests `invalid value "foo" for --custom-image: must be one of […]`.
    - What's unclear: Whether the message lives entirely in `ValidateCustomImage` (pure) or gets a command-layer prefix (cobra error style).
    - Recommendation: Keep the full message in `ValidateCustomImage` — one wording, one place, test-pinned; command layer returns it as-is. Planner may finalize wording (discretion), but the shape above is the recommended default.
+   - RESOLVED: PLAN Task 1 pins `invalid custom image %q: must be one of [%s]` with choices from `CustomImageNames()` (D-33 style, test-asserted substring).
 
 2. **`1.0.3` vs `v1.0.3` tag spelling**
    - What we know: BOTH exist on both images (live-verified this session).
    - What's unclear: Which spelling is canonical for `manprint` (the full image has `1.0.x` and `v1.0.x` series; minimal has both `1.0.3` and `v1.0.3`).
    - Recommendation: Use `1.0.3` per CONTEXT's example and the milestone research's convention. Non-risky either way — the pin only needs to exist and not be `latest`.
+   - RESOLVED: map values pin `1.0.3` (no `v` prefix) on both curated refs.
 
 3. **Where the digest-pin/import policy records physically land**
    - What we know: Both policies are locked in CONTEXT.md decisions; Phase 12 needs them at plan time.
    - What's unclear: Whether a standalone policy doc is warranted or code comments + PLAN.md suffice.
    - Recommendation: Code comments in `custom.go` + this RESEARCH.md's Policy Records block + Phase 11 PLAN.md notes. No new doc file (project has no policy-doc precedent; docs are Phase 13's CIM-20).
+   - RESOLVED: PLAN.md `## Policy Records` block + custom.go doc comment (no new doc file).
 
 ## Environment Availability
 
