@@ -30,7 +30,7 @@ Total Phases: 3
 Phase: Milestone v1.2 complete
 Plan: —
 Status: Awaiting next milestone
-Last activity: 2026-08-17 - Completed quick task 260817-ouf: Pretty-print slog JSON log output on stderr with indented formatting and a trailing blank line after each log record
+Last activity: 2026-08-17 - Completed quick task 260817-pob: Fix duplicated command description in docker dcontext CLI plugin --help output
 
 ## Milestone Progress
 
@@ -83,6 +83,7 @@ Last activity: 2026-08-17 - Completed quick task 260817-ouf: Pretty-print slog J
 |---|-------------|------|--------|-----------|
 | 260817-oi4 | Fix JSON output formatting in docker dcontext commands: blank line after command output, pretty-printed JSON, blank line after JSON | 2026-08-17 | 1f744bf | [260817-oi4-fix-json-output-formatting-in-docker-dco](./quick/260817-oi4-fix-json-output-formatting-in-docker-dco/) |
 | 260817-ouf | Pretty-print slog JSON log output on stderr with indented formatting and a trailing blank line after each log record | 2026-08-17 | 6289614 | [260817-ouf-pretty-print-slog-json-log-output-on-std](./quick/260817-ouf-pretty-print-slog-json-log-output-on-std/) |
+| 260817-pob | Fix duplicated command description in docker dcontext CLI plugin --help output | 2026-08-17 | a8417d9 | [260817-pob-fix-duplicated-command-description-in-do](./quick/260817-pob-fix-duplicated-command-description-in-do/) |
 
 ### Roadmap Evolution
 
