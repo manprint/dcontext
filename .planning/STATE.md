@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: custom-image
 status: planning
-last_updated: "2026-08-17T19:57:00.000Z"
+last_updated: "2026-08-17T20:15:00.000Z"
 last_activity: 2026-08-17
 progress:
   total_phases: 3
   completed_phases: 0
-  total_plans: 0
+  total_plans: 1
   completed_plans: 0
   percent: 0
 ---
@@ -26,10 +26,10 @@ Total Phases: 3
 
 ## Current Position
 
-Phase: Not started (defining requirements)
-Plan: —
-Status: Defining requirements
-Last activity: 2026-08-17 — Milestone v1.3 roadmap regenerated (phases 11-13)
+Phase: Planned (Phase 11 — curated-image-map-resolution-contract)
+Plan: 11-01 (1 plan, 2 tasks, wave 1)
+Status: Planning complete — ready to execute
+Last activity: 2026-08-17 — Phase 11 plan locked (decision coverage D-36..D-48, reqs CIM-02/03/08/16/17)
 
 ## Milestone Progress
 
@@ -38,7 +38,7 @@ Last activity: 2026-08-17 — Milestone v1.3 roadmap regenerated (phases 11-13)
 | 8. Logging contract and construction | Complete | 1/1 |
 | 9. Command/orchestration instrumentation | Complete | 1/1 |
 | 10. Helper isolation and help acceptance | Complete | 1/1 |
-| 11. Curated Image Map and Resolution Contract | Not started | 0/0 |
+| 11. Curated Image Map and Resolution Contract | Planned | 1/0 |
 | 12. Create Pipeline Branch and CLI Surface | Not started | 0/0 |
 | 13. Custom-Image UAT and Quality Gates | Not started | 0/0 |
 
