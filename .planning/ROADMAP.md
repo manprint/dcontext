@@ -64,7 +64,7 @@ Plans:
 **Requirements**: CIM-18, CIM-19, CIM-20
 **Success Criteria** (what must be TRUE):
 
-  1. A dedicated custom-image UAT scenario creates with both curated names, asserting env running, env.json digest/version, warning-present on stderr, and stop→start lifecycle.
+  1. A dedicated custom-image UAT scenario creates with both curated names, asserting env running, env.json digest/version, non-blocking version-mismatch warning (D-59), and stop→start lifecycle.
   2. The help-matrix extension asserts unknown-name errors and `--help` listing both names under no-daemon, isolated HOME/DOCKER_CONFIG (HLP-06).
   3. Export→import roundtrip for a custom environment asserts image identity and digest preservation.
   4. The suite is clean-host compliant: PRE-FLIGHT ghcr reachability check (never silently skipped), one pull per variant, and a documented owned-marker residue policy in POST-CLEANUP.
