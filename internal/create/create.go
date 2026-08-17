@@ -221,7 +221,10 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 
 	// 5. Write-ahead (D-28): env.json(creating) precedes EVERY external
 	// mutation. The env dir is created here and is NEVER deleted afterwards
-	// (D-13/D-29 one-way).
+	// (D-13/D-29 one-way). On the custom path the creating record intentionally
+	// carries Image but not Version/Digest (D-53/D-41); recovery tooling must
+	// treat a "creating" env with absent Version as a normal custom-path
+	// transient, not a corrupted record (IN-06).
 	if err := os.MkdirAll(envDir, 0o700); err != nil {
 		return fmt.Errorf("create environment dir: %w", err)
 	}
@@ -293,7 +296,7 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 		d, ok := repoDigestOf(state.RepoDigests)
 		if !ok {
 			// D-41: fail closed — empty digest must not reach env.json.
-			return rollback(fmt.Errorf("pull %s: no digest captured (RepoDigests empty)", imageRef))
+			return rollback(fmt.Errorf("pull %s: no sha256 digest captured (RepoDigests %v)", imageRef, state.RepoDigests))
 		}
 		digest = d
 		env.Digest = digest
@@ -387,9 +390,12 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 // ("ref@sha256:…" → "sha256:…"). ok=false when no entry carries a digest.
 // The suffix form matches import's verifyImageState contract
 // (candidate == digest || strings.HasSuffix(candidate, "@"+digest)).
+// Only sha256 digests are accepted (CIM-05: RepoDigests carry the OCI
+// digest format); a bare digest (no "@") or a non-sha256 prefix fails
+// closed rather than persisting a bogus digest.
 func repoDigestOf(rd []string) (string, bool) {
 	for _, candidate := range rd {
-		if _, d, ok := strings.Cut(candidate, "@"); ok && d != "" {
+		if _, d, ok := strings.Cut(candidate, "@"); ok && d != "" && strings.HasPrefix(d, "sha256:") {
 			return d, true
 		}
 	}

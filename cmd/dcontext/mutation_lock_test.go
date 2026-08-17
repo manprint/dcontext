@@ -281,3 +281,19 @@ func clearMutationEnv(t *testing.T) {
 		t.Setenv(name, "")
 	}
 }
+
+func TestCreateCustomImageErrorWinsOverNameError(t *testing.T) {
+	// D-57/IN-02: when BOTH --custom-image and the env name are invalid, the
+	// custom-image error must surface (validation order custom-image first).
+	// Guards against a future swap that passes a both-invalid case.
+	clearMutationEnv(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	cmd := newCreateCommand()
+	cmd.SetArgs([]string{"--custom-image", "bogus", "UPPER_invalid"})
+	err := cmd.ExecuteContext(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "invalid custom image") {
+		t.Fatalf("both-invalid: got %v, want custom-image error (D-57 ordering)", err)
+	}
+}
