@@ -24,7 +24,6 @@ func newRootCmd() *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	root.SetHelpTemplate(root.HelpTemplate())
 	root.PersistentFlags().StringVar(&logLevel, "log-level", "", "logging level: debug, info, warn, or error")
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		config, err := logging.Resolve(logLevel, os.Getenv(logging.EnvLevel))
