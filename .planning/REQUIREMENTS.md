@@ -35,9 +35,9 @@
 ## Verification and Documentation
 
 - [x] **CIM-17** Unit tests cover the curated map, exact-match validation, the resolution branch, post-pull digest capture, env Image field, and unchanged default path.
-- [ ] **CIM-18** Automated UAT adds a dedicated custom-image scenario: create with both curated names, env running, env.json digest (`sha256:` prefix) and version, unknown-name error, and stop→start lifecycle. The version-mismatch warning is asserted as NON-BLOCKING only (presence depends on host-vs-custom version match; presence/absence deterministically unit-tested — D-59).
+- [x] **CIM-18** Automated UAT adds a dedicated custom-image scenario: create with both curated names, env running, env.json digest (`sha256:` prefix) and version, unknown-name error, and stop→start lifecycle. The version-mismatch warning is asserted as NON-BLOCKING only (presence depends on host-vs-custom version match; presence/absence deterministically unit-tested — D-59).
 - [x] **CIM-19** The suite stays clean-host compliant: PRE-FLIGHT ghcr reachability check (never silently skipped), one pull per variant, and a documented owned-marker residue policy in POST-CLEANUP.
-- [ ] **CIM-20** User-facing and testing documentation match the implemented flag, map, digest, warning, and import behavior.
+- [x] **CIM-20** User-facing and testing documentation match the implemented flag, map, digest, warning, and import behavior.
 
 ## Deferred Future Requirements
 
@@ -77,6 +77,6 @@
 | CIM-15 | Phase 12 | TBD | Complete |
 | CIM-16 | Phase 11 | TBD | Complete |
 | CIM-17 | Phase 11 | TBD | Complete |
-| CIM-18 | Phase 13 | TBD | Pending |
+| CIM-18 | Phase 13 | TBD | Complete |
 | CIM-19 | Phase 13 | TBD | Complete |
-| CIM-20 | Phase 13 | TBD | Pending |
+| CIM-20 | Phase 13 | TBD | Complete |

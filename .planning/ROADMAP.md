@@ -70,12 +70,12 @@ Plans:
   4. The suite is clean-host compliant: PRE-FLIGHT ghcr reachability check (never silently skipped), one pull per variant, and a documented owned-marker residue policy in POST-CLEANUP.
   5. User-facing and testing documentation match the implemented flag, map, digest, and warning behavior.
 
-**Plans**: 1/2 plans executed
+**Plans**: 2/2 plans executed
 
 Plans:
 
 - [x] 13-01-PLAN.md — run.sh PRE-FLIGHT ghcr probe + skip recording (D-60), t-31 custom-image create, t-33 roundtrip (CIM-18, CIM-19)
-- [ ] 13-02-PLAN.md — t-32 no-daemon help matrix + docs sweep (CIM-18, CIM-20)
+- [x] 13-02-PLAN.md — t-32 no-daemon help matrix + docs sweep (CIM-18, CIM-20)
 
 ## Progress
 
@@ -83,4 +83,4 @@ Plans:
 |-------|----------------|--------|---------------------|-----------|
 | 11. Curated Image Map and Resolution Contract | 1/1 | Complete    | — | 2026-08-17 |
 | 12. Create Pipeline Branch and CLI Surface | 2/2 | Complete    | — | 2026-08-17 |
-| 13. Custom-Image UAT and Quality Gates | 1/2 | In Progress| — |  |
+| 13. Custom-Image UAT and Quality Gates | 2/2 | In Progress| — |  |

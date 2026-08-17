@@ -5,15 +5,15 @@ milestone_name: custom-image
 current_phase: 13
 current_phase_name: Custom-Image UAT and Quality Gates
 status: planning
-stopped_at: Completed 13-01-PLAN.md
-last_updated: "2026-08-17T22:16:02.571Z"
+stopped_at: Completed 13-02-PLAN.md
+last_updated: "2026-08-17T22:28:45.010Z"
 last_activity: 2026-08-17
-last_activity_desc: 13-01 executed — run.sh PRE-FLIGHT probe + t-31/t-33 UAT scenarios
+last_activity_desc: 13-02 executed — t-32 no-daemon help-matrix scenario + D-61 docs sweep
 progress:
   total_phases: 3
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 5
-  completed_plans: 4
+  completed_plans: 5
 ---
 
 Total Phases: 3
@@ -30,9 +30,11 @@ Total Phases: 3
 ## Current Position
 
 Phase: 13 — Custom-Image UAT and Quality Gates
-Plan: 01 — Complete (1/2 plans executed)
-Status: Ready to execute
-Last activity: 2026-08-17 — 13-01 executed: PRE-FLIGHT probe + t-31/t-33 scenarios (718faf4, 15cdfdd, 09ea863)
+Plan: 2 of 2 in current phase
+Status: Phase complete — ready for verification
+Last activity: 2026-08-17 — 13-02 executed: t-32 help-matrix scenario + D-61 docs sweep (043aadf, 14f29a8, ed82f91)
+
+Progress: [██████████] 100%
 
 ## Milestone Progress
 
@@ -43,7 +45,7 @@ Last activity: 2026-08-17 — 13-01 executed: PRE-FLIGHT probe + t-31/t-33 scena
 | 10. Helper isolation and help acceptance | Complete | 1/1 |
 | 11. Curated Image Map and Resolution Contract | Complete | 1/1 |
 | 12. Create Pipeline Branch and CLI Surface | Complete | 2/2 |
-| 13. Custom-Image UAT and Quality Gates | Planned | 0/2 |
+| 13. Custom-Image UAT and Quality Gates | Complete | 2/2 |
 
 ## Performance Metrics
 
@@ -62,6 +64,7 @@ Last activity: 2026-08-17 — 13-01 executed: PRE-FLIGHT probe + t-31/t-33 scena
 | Phase 12 P01 | 15 | 2 tasks | 3 files |
 | Phase 12 P02 | 12 min | 2 tasks | 6 files |
 | Phase 13 P13-01 | 5 min | 3 tasks | 3 files |
+| Phase 13-custom-image-uat-and-quality-gates P02 | 20min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -83,6 +86,8 @@ Last activity: 2026-08-17 — 13-01 executed: PRE-FLIGHT probe + t-31/t-33 scena
 - [Phase 12]: help usage string built at construction from create.CustomImageNames() - single source of truth, side-effect-free (D-58)
 - [Phase 13]: Skip recording: scenario exit 77 -> {"status":"skip","reason":"ghcr unreachable"} in RESULTS.json + additive skipped counter; any skip reds the run (D-60, CIM-19) — Skip recording: scenario exit 77 -> {"status":"skip","reason":"ghcr unreachable"} in RESULTS.json + additive skipped counter; any skip reds the run (D-60, CIM-19)
 - [Phase 13]: t-31 asserts env.json image/digest/version contract for both curated names; stderr captured but warning presence never asserted (D-59) — t-31 asserts env.json image/digest/version contract for both curated names; stderr captured but warning presence never asserted (D-59)
+- [Phase 13]: t-32 replicates unit contracts (help_test.go:60-79, mutation_lock_test.go:248-299) as daemon-free UAT with exact ', '-joined names (IN-03); no need_daemon, no ghcr gate (HLP-06)
+- [Phase 13]: Docs describe only shipped behavior: 13-01 skip semantics (exit 77 -> recorded skip + non-zero exit, D-60) and Phase 12 custom branch (map refs pinned :1.0.3, RepoDigests digest fail-closed, non-blocking warning, imageReference verbatim); PROJECT.md:37 was the only stale shipped-surface :latest
 
 ### Todos
 
@@ -107,8 +112,8 @@ Last activity: 2026-08-17 — 13-01 executed: PRE-FLIGHT probe + t-31/t-33 scena
 
 ## Session Continuity
 
-**Last session:** 2026-08-17T22:14:01.934Z
-**Stopped at:** Completed 13-01-PLAN.md
+**Last session:** 2026-08-17T22:25:59.649Z
+**Stopped at:** Completed 13-02-PLAN.md
 **Resume file:** None
 
 **Last action:** Phase 11 plan 11-01 executed — 2 tasks committed (78fc5a4, c771cac), full suite green
