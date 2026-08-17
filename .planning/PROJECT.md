@@ -19,7 +19,7 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 
 ### Active
 
-- v1.2 structured logging and complete command/help contracts — see `REQUIREMENTS.md`
+- v1.3 custom-image: `create --custom-image <name>` selects from a curated, tested list of custom dind images — see `REQUIREMENTS.md`
 
 ### Out of Scope
 
@@ -28,16 +28,16 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - Cluster multi-host / orchestrazione remota
 - Web UI o interfaccia grafica
 
-## Current Milestone: v1.2 logging-helper (planning)
+## Current Milestone: v1.3 custom-image (planning)
 
-**Goal:** Deliver production-grade structured logging and complete, side-effect-free help while preserving stdout data/piping and existing behavior.
+**Goal:** Let users select a curated, tested custom dind image via `create --custom-image <name>`, preserving existing behavior, data streams, and safety guarantees.
 
 **Target features:**
-**Scope:**
-- Phases 8-10: logging contract, command instrumentation, helper isolation/help acceptance
-- `log/slog` invocation-scoped diagnostics on stderr with redaction and stable fields
-- Complete help for root and all seven user commands, including examples and preconditions
-- Automated unit/integration/UAT verification for logging, help, streams, and helper protocol
+- `create --custom-image <name>` flag selecting from a built-in curated tested list; full image refs stay internal to the mapping
+- Curated list (verified present on GHCR): `dind-official-full` → `ghcr.io/manprint/dind-official-full:latest`; `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:latest`
+- Custom images used as-is (no host-version chain resolution); image digest captured at pull; stderr version-mismatch warning preserved (non-blocking)
+- `create --help` documents the flag and lists the tested custom images
+- Automated unit + e2e verification incl. a dedicated custom-image UAT scenario; suite stays clean/self-cleaning
 
 ## Context
 
@@ -79,21 +79,22 @@ Switchare avanti e indietro tra ambienti Docker isolati e il demone host in modo
 - **Vincolo hard:** nessun deliverable con `human_judgment: true` o `verification` vuota se esiste un modo per automatizzarlo. In caso contrario, motivazione obbligatoria.
 - **Nuovi comportamenti:** ogni nuova feature richiede il suo scenario `t-*.sh` (o unit test) PRIMA della chiusura del plan.
 
-## Current State: v1.2 planning started 2026-08-15
+## Current State: v1.3 planning started 2026-08-17
 
-**Result:** v1.1 shipped. v1.2 requirements captured in `REQUIREMENTS.md`; phase numbering continues at 8.
+**Result:** v1.2 shipped. v1.3 custom-image requirements captured in `REQUIREMENTS.md`; phase numbering continues at 11.
 
 **Target features:**
 - create/activate/deactivate/list/remove ambienti dind con persistenza bind mount
 - export/import ambiente in tar.zstd con PAX xattr/ACL e rollback
 - appaiamento versione dind ↔ demone host e pull cold-host corretto
 - locking concorrente globale/per-env/per-porta
+- `create --custom-image <name>` con lista curata e testata di immagini dind custom
 
 ## Active Requirements And Context
 
+- `create` resolves the image either via the host-version dind tag chain (default) or from a curated custom-image list (`--custom-image <name>`); custom refs are used as-is with digest capture.
 - Preserve stdout as data plane: list output, plugin metadata, and export archives remain byte-clean.
 - Preserve stderr as diagnostic plane: logs, status, prompts, and errors stay off stdout.
-- Initialize logging after hidden helper dispatch; keep help declarative and Docker/state independent.
 - Use existing automated testing contract; no manual-only acceptance.
 - Detailed atomic requirements and deferred/out-of-scope decisions live in `REQUIREMENTS.md`.
 
@@ -115,4 +116,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-08-15 after v1.1 milestone*
+*Last updated: 2026-08-17 after starting v1.3 milestone*
