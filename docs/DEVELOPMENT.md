@@ -30,6 +30,8 @@ dcontext is a Docker CLI plugin (`docker dcontext`) written in Go that manages i
 
 > **After any code change**, re-run `make install` — the running plugin is the installed binary, not the build output. Updating the plugin is an in-place overwrite of that binary.
 
+Go `1.25.9` is required (see `go.mod`).
+
 ## Build commands
 
 All commands are defined in the `Makefile`.
@@ -39,6 +41,7 @@ All commands are defined in the `Makefile`.
 | `make build` | Compile the plugin binary to `./docker-dcontext` (`CGO_ENABLED=0 go build -trimpath -o docker-dcontext ./cmd/dcontext`) |
 | `make install` | Build, then install the binary into `~/.docker/cli-plugins/` with mode 0755 |
 | `make test` | Run the Go unit test suite (`go test ./...`) |
+| `make test-help` | Daemon-free command-surface tests: the help matrix, the hidden-helper exclusion, and the `--archive-helper` marker protocol (`go test ./cmd/dcontext -run 'TestHelp|TestHelper|TestArchiveHelper' -count=1`) |
 | `make test-e2e` | Rebuild the plugin, then run the automated UAT suite (`bash scripts/uat/run.sh`) — every `scripts/uat/t-*.sh` scenario plus the host/work-root leak checks, no manual steps |
 | `make test-all` | Full gate: unit tests + e2e UAT + `go vet ./...` |
 
@@ -62,9 +65,10 @@ internal/
   archive/             archive pack/extract engine (PAX tar + zstd, Linux-specific pax_linux.go)
   contextops/          Docker context-store operations (create/use/remove, re-exec based)
   create/              create pipeline: port allocation, image tag resolution, TLS bootstrap, daemon wait
-  dockerops/           host daemon operations over the pinned socket (pull, dind start, stop, size, distribution)
+  dockerops/           host daemon operations over the pinned socket (pull, dind start, stop, size, distribution, archive helper)
   lifecycle/           activate/deactivate/export/import/remove orchestration
   list/                list rendering (table/json/quiet, golden-test driven)
+  logging/             slog-based structured logging: level config (--log-level / DCONTEXT_LOG_LEVEL), redaction contract, pretty-print writer
   registry/            per-environment state registry (~/.dcontext/environments) + lock
 scripts/
   uat/                 automated UAT scenarios (t-*.sh), shared helpers (lib.sh), and the runner (run.sh)
@@ -82,7 +86,8 @@ scripts/
   - `internal/lifecycle/` — activate/deactivate/export/import/remove orchestration
   - `internal/registry/` — state registry and lock behavior
   - `internal/list/` — golden-file driven rendering tests (`golden_test.go` + `testdata/`)
-  - `cmd/dcontext/` — CLI-level tests including export/import and mutation-lock behavior
+  - `internal/logging/` — slog level parsing, injected writers, disabled levels, concurrent isolation, pretty-print writer
+  - `cmd/dcontext/` — CLI-level tests including export/import, export-to-stdout stream purity, mutation-lock behavior, help matrix, hidden-helper exclusion, archive-helper marker protocol, and instrumentation events
 
 ### UAT scenarios (shell)
 
@@ -99,35 +104,45 @@ Bugfixes are expected to ship with a regression test. Established examples:
 
 - `fix(archive)` — rootfs-anchored absolute symlinks, special-file skipping, setgid/sticky mode encoding → covered by archive pack/extract tests and hardened UAT scenarios (`t-22`, `t-23`).
 - `fix(registry,lifecycle)` — port uniqueness across environments; activating an environment stops rivals on the same port → covered by unit tests and the `t-12-create-concurrent` / `t-26-lock-busy` scenarios.
+- Logging/stream regressions — log records must never reach stdout (reserved for list rendering and export archives) → pinned by `internal/logging/` unit tests and UAT scenarios `t-29-logging-contract` and `t-27`/`t-28` (export stdout / import stdin purity).
 
 ## Code style
 
 - Go code is formatted with `gofmt` and checked with `go vet ./...` (part of `make test-all`). No third-party linter is configured.
-- Diagnostics go to stderr; stdout stays pure for scriptable output (enforced by UAT scenario `t-06-json-purity`).
+- Diagnostics go to stderr; stdout stays pure for scriptable output (enforced by UAT scenario `t-06-json-purity` and the logging-contract scenario `t-29`).
 - No `.editorconfig`, ESLint/Prettier, or Biome configs exist — Go tooling is the standard.
 
 ## GSD-driven workflow
 
 Development is driven by the GSD workflow tooling in `.opencode/gsd-core/` (version 1.10.0), with state under `.planning/`:
 
-- Milestone v1.0 was executed as 4 phases (15 plans total):
+- **v1.0 Core dind Environments** (shipped 2026-08-14) — 4 phases, 15 plans:
   1. `01-scaffold-registry-list` (2 plans)
   2. `02-create-version-pairing` (3 plans)
   3. `03-activate-deactivate-remove` (3 plans)
   4. `04-export-import-locking` (7 plans)
-- Phase plans, evidence, and summaries live under `.planning/`; archived v1.0 artifacts are in `.planning/milestones/v1.0-phases/`.
-- Debug sessions are documented in `.planning/debug/` and resolved ones in `.planning/debug/resolved/` (e.g. `export-unsafe-link-target.md`, `activate-env-switch-fail.md`).
+- **v1.1 Import/Export Streaming** (shipped 2026-08-15) — 3 phases, 4 plans:
+  5. `05-import-streaming`
+  6. `06-stdout-export`
+  7. `07-dockerized-rclone-stdin-stdout-uat`
+- **v1.2 Logging and Quality Gates** (shipped 2026-08-15) — 3 phases, 3 plans:
+  8. `08-logging-contract-and-configuration`
+  9. `09-application-instrumentation`
+  10. `10-cobra-help-quality-gates`
+
+- Phase plans, evidence, and summaries live under `.planning/`; shipped milestone artifacts are archived in `.planning/milestones/v<X.Y>-phases/` (v1.0, v1.1, v1.2).
+- Debug sessions are documented in `.planning/debug/` (e.g. `create-concurrent-regression.md`, `t25-mount-order-cleanup.md`) and resolved ones in `.planning/debug/resolved/` (e.g. `export-unsafe-link-target.md`, `activate-env-switch-fail.md`).
 
 ## Commit conventions
 
 Conventional Commits style is used (see `git log`):
 
 - `fix(scope): ...` — bugfixes, e.g. `fix(registry,lifecycle): enforce port uniqueness across envs; activate switches rivals`
-- `feat(scope): ...` — features, e.g. `feat(04-07): harden t-22 mount and cleanup checks (823b624)`; the `feat(04-04)` commit is `add strict export import UAT`
-- `docs(scope): ...` — documentation and phase evidence, e.g. `docs(debug): resolve activate-env-switch-fail session`
-- `chore: ...` — maintenance, e.g. archiving milestone artifacts
-
-Phase-scoped commits use the `NN-NN` phase prefix as scope (e.g. `docs(04-07): ...`).
+- `feat(scope): ...` — features. Two scope styles are in use:
+  - milestone phase scope, e.g. `feat(08): add logging contract configuration`, `feat(10): complete help and quality gates` (single-phase scope in current milestones; v1.0-era commits used the `NN-NN` plan prefix, e.g. `feat(04-04): add strict export import UAT`)
+  - quick-task scope, e.g. `feat(quick-260817-ouf): pretty-print slog JSON logs with trailing blank line`
+- `docs(scope): ...` — documentation and phase evidence, e.g. `docs(quick): plan pretty-print slog JSON logs on stderr`
+- `chore: ...` — maintenance, e.g. `chore: archive v1.2 milestone`
 
 ## Branch conventions
 

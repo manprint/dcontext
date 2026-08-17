@@ -81,7 +81,7 @@ Recent bugfixes carry dedicated regression tests:
   - `TestReservePortSkipsEnvClaimedPorts`, `TestReservePortSkipsAllEnvClaimedPorts` — reservation skips ports already claimed by other environments.
 - **Activate stops rival port holders (`internal/lifecycle/activate_test.go`):**
   - `TestActivateStopsConflictingPortEnv` — a conflicting environment is stopped before activation.
-  - `TestActivateLeavesDifferentPortEnvRunning`, `TestActivateStopConflictFailurePreservesTargetState`.
+  - `TestActivateLeavesIdleDifferentPortEnvRunning`, `TestActivateStopConflictFailurePreservesTargetState`.
 - **Mutation locks (`cmd/dcontext/mutation_lock_test.go`, `internal/registry/lock_test.go`):** busy-environment fail-fast before host construction, global-vs-environment lock ordering, subprocess lock contention.
 
 ## Coverage requirements

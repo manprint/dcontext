@@ -27,7 +27,9 @@ The system has three interacting stores:
 Architectural style: layered command → orchestration → infrastructure
 packages, with consumer-side interface seams used for testability and a
 strict stdout/stderr discipline (stdout carries only render output, all
-diagnostics go to stderr).
+diagnostics go to stderr). Since v1.2, per-invocation structured slog
+diagnostics (JSON on stderr) are produced by `internal/logging` and emitted
+from every command entry/exit boundary.
 
 ## Environment model
 
@@ -75,6 +77,7 @@ graph TD
     CLI[docker CLI + plugin framework<br/>cmd/dcontext] --> REG[registry<br/>~/.dcontext state]
     CLI --> CTXOPS[contextops<br/>docker context store via re-exec]
     CLI --> OPS[dockerops<br/>pinned host socket client]
+    CLI --> LOG[logging<br/>invocation-scoped slog events]
 
     OPS --> HOST[(host dockerd<br/>unix:///var/run/docker.sock)]
     HOST --> DIND[dind env containers<br/>dcontext-<name>, dcontext-<name>-bootstrap]
@@ -140,7 +143,7 @@ creating (ownership-aware, reverse creation order):
    removing the bootstrap by its observed ID.
 8. **Context create**: `docker context create dcontext-<name>` pointing at
    `tcp://127.0.0.1:<port>` with the client cert paths
-   (`contextops.Create` re-exec).
+   (`contextops.Create` re-exec, verified via `ContextExists`).
 9. **Env container**: privileged, host network, `data/` → `/var/lib/docker`
    and `certs/` → `/certs` binds, explicit dockerd CMD binding
    `127.0.0.1:<port>` only (never `0.0.0.0`).
@@ -153,31 +156,37 @@ creating (ownership-aware, reverse creation order):
 
 ### Activate (`internal/lifecycle/activate.go`)
 
-Guard (env-var override check) and preconditions run before mutation. If the
-container is stopped, `stopSamePortRivals` first deactivates **every other**
-environment whose env.json records the same loopback port and whose container
-is running (the registry scan is the authoritative port claim) — this makes
-activate a true switch and repairs envs created before registry-aware port
-allocation. The env container is started, TLS readiness is waited for, the
-docker context is switched to `dcontext-<name>` (verified by reading
-`currentContext` back), and `env.json` is committed to `running`.
-`previousContext` is captured only on first activation.
+Guard (env-var override check) and preconditions run before mutation. When
+the env container is not running, or the current docker context is not
+`dcontext-<name>`, `stopRivals` first deactivates every conflicting running
+environment — two rival classes: (1) any **other** environment whose env.json
+records the same loopback port (the registry scan is the authoritative port
+claim — this also repairs envs created before registry-aware port
+allocation), and (2) the environment currently selected as the docker
+context, regardless of port — which makes activate a true switch (activating
+`odoo19` while `il-secondo` is current deactivates `il-secondo`). Rival
+env.json is committed as `stopped` so state matches the container. The env
+container is started, TLS readiness is waited for, the docker context is
+switched to `dcontext-<name>` (verified by reading `currentContext` back),
+and `env.json` is committed to `running`. `previousContext` is captured only
+on first activation (empty means Docker's default context).
 
 ### Deactivate (`internal/lifecycle/deactivate.go`)
 
 Restores the context captured at activation (a manually changed current
-context is warned about but never alters the restore target; missing previous
-context falls back to `default`), stops the container (10 s grace), commits
-`stopped`.
+context is warned about but never alters the restore target; missing
+previous context falls back to `default`), stops the container (10 s grace),
+commits `stopped`.
 
 ### Remove (`internal/lifecycle/remove.go`)
 
-Safety order: stop container → switch away from `dcontext-<name>` context →
-remove context → remove dind data through a root helper container (dind
-writes root-owned files into the bind mount, so deletion from the plugin
-process is unreliable) → record terminal `removed` state and delete the env
-dir. `--force` permits removal of a running or unreadable environment but
-never bypasses a failed stop. Non-forced removal requires interactive
+Safety order: stop container → remove the host container → switch away from
+`dcontext-<name>` context (only when it is currently selected) → remove
+context → remove dind data through a root helper container (dind writes
+root-owned files into the bind mount, so deletion from the plugin process is
+unreliable) → record terminal `removed` state, delete `env.json`, and delete
+the env dir. `--force` permits removal of a running or unreadable environment
+but never bypasses a failed stop. Non-forced removal requires interactive
 confirmation.
 
 ### Export (`internal/lifecycle/export.go` + `internal/archive`)
@@ -197,7 +206,8 @@ container root), hardlinks are encoded as `TypeLink`, xattrs ride in
 inside the dind storage are skipped as runtime artifacts, and setuid/setgid/
 sticky modes are converted correctly for PAX. Output is written to a temp file
 in the output dir, fsynced, renamed to `<name>-<timestamp>.tar.zst`, and the
-directory is fsynced.
+directory is fsynced. A stdout variant streams the archive with SIGPIPE-aware
+handling (a closed downstream pipe is not an error).
 
 ### Import (`internal/lifecycle/import.go`)
 
@@ -254,6 +264,12 @@ verification.
 - Mutating operations are guarded against ambient `DOCKER_HOST`,
   `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH` overrides
   (`contextops.CheckEnvVars`), which would make context mutation a no-op.
+- Since v1.2, every command entry/exit emits one structured slog event (JSON
+  on stderr) with command, environment, result, duration and a classified
+  error field; the `--log-level` global flag and the `DCONTEXT_LOG_LEVEL`
+  environment variable control verbosity (`internal/logging`). Logging is
+  redaction-safe and never touches stdout streams or the `--archive-helper`
+  marker protocol.
 - Command set (`cmd/dcontext/root.go`): `list`, `create`, `activate`,
   `deactivate`, `remove`, `export`, `import`.
 
@@ -271,6 +287,7 @@ verification.
 | `archive.SourceIdentity` / `archive.SpaceChecker` | `internal/archive/archive.go` | export source immutability anchor; statfs space checks |
 | `contextops` re-exec + `CurrentContext` | `internal/contextops/*` | the only channel to the docker context store and config file |
 | `list.Compose` / `list.Row` / renderers | `internal/list/*` | read-only reconcile of registry vs. live container/context state; table/JSON/quiet render |
+| `logging` (slog config, event schema, redaction) | `internal/logging/*` | invocation-scoped structured diagnostics on stderr (v1.2) |
 
 ## Directory structure rationale
 
@@ -282,8 +299,9 @@ internal/create/       create pipeline: validators, tag resolution, wait-ready
 internal/dockerops/    the only channel to the host Docker daemon (pinned socket)
 internal/lifecycle/    activate/deactivate/remove/export/import orchestration
 internal/list/         environment list view (pure library, no SDK dependency)
+internal/logging/      invocation-scoped slog diagnostics, redaction, event schema
 internal/registry/     per-environment state registry + locking + port allocation
-scripts/uat/           automated end-to-end UAT scenarios
+scripts/uat/           automated end-to-end UAT scenarios (make test-e2e)
 ```
 
 `internal/` packages stay framework-free (no cobra, no plugin SDK) so they can
@@ -298,18 +316,19 @@ current docker context from recursively swallowing plugin traffic.
 
 dcontext is developed under a GSD-driven workflow (`.opencode/gsd-core`):
 milestones decompose into phases, each phase into plans with verification
-loops. The shipped **v1.0 "Core dind Environments"** milestone comprised
-**4 phases / 15 plans** (see `.planning/ROADMAP.md`):
+loops. Shipped milestones (see `.planning/`):
 
-1. **Phase 1 — Scaffold, Registry & List** (2 plans): CLI scaffold, env
-   registry, list with live reconcile.
-2. **Phase 2 — Create & Version Pairing** (3 plans): create pipeline,
-   version tag resolution, TLS bootstrap, wait-ready.
-3. **Phase 3 — Activate, Deactivate & Remove** (3 plans): context switching,
-   context guard, teardown safety.
-4. **Phase 4 — Export, Import & Locking** (7 plans): PAX/zstd archive
-   engine, immutable import spool, mutation locking, port reservation,
-   force-import rollback journaling.
+1. **v1.0 "Core dind Environments"** (shipped 2026-08-14) — Phases 1-4,
+   15 plans, 18/18 requirements: scaffold/registry/list, create with version
+   pairing and TLS bootstrap, activate/deactivate/remove with context
+   switching, export/import foundations and mutation locking.
+2. **v1.1 "Import/Export Streaming"** (shipped 2026-08-15) — Phases 5-7:
+   streaming archive plumbing, stdout export / stdin import, SIGPIPE
+   discipline.
+3. **v1.2 "logging-helper"** (completed 2026-08-15) — Phases 8-10: slog
+   logging contract and redaction, command instrumentation with boundary
+   events, declarative Cobra help and automated quality gates (stream purity
+   and helper-protocol isolation).
 
 Design decisions are recorded as `D-<n>` references throughout the source
 comments (e.g., D-28 write-ahead order, D-35 tag resolution, D-37 context

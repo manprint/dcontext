@@ -30,6 +30,7 @@ The state root is derived from the user home directory at runtime
 ~/.dcontext/
 ├── .lock                  # global mutation lock (flock, mode 0600)
 ├── locks/                 # per-environment flock files (<name>.lock, mode 0600)
+├── ports/                 # per-port flock files (<port>.lock, mode 0600), held across the create pipeline (`internal/registry/lock.go` ReservePort)
 └── environments/
     └── <name>/            # one directory per environment (D-03/D-04)
         ├── env.json       # environment state (mode 0600, atomic writes)
@@ -49,7 +50,7 @@ is `"1"` (`EnvSchemaVersion`); the field set is locked (`internal/registry/env.g
 | Name | `name` | string | Environment name; must match the directory name |
 | Version | `version` | string | dind version string (e.g. `29.7.2`), resolved against the host daemon version |
 | CreatedAt | `createdAt` | string (RFC 3339) | Creation timestamp, UTC |
-| Status | `status` | string | Last known status: `creating`, `running`, `stopped`, `missing` |
+| Status | `status` | string | Last known status: `creating`, `running`, `stopped` (persisted); `missing`/`partial` appear only as render-time derivations in `dcontext list` (`internal/list/list.go`) |
 | PreviousContext | `previousContext` | string | Docker context active before the first `activate`; `"default"` when the default context was current |
 | Port | `port` | int | Loopback TCP port the env daemon listens on (`127.0.0.1:<port>`) |
 | Digest | `digest` | string | Resolved dind image manifest digest (index digest, from `DistributionInspect`) |
@@ -180,7 +181,8 @@ redacted. stdout remains reserved for list rendering and export archives.
 | `build` | `CGO_ENABLED=0 go build -trimpath -o docker-dcontext ./cmd/dcontext` | Static, reproducible binary |
 | `install` | `install -m 755 docker-dcontext ~/.docker/cli-plugins/` | Places the plugin where the Docker CLI discovers it; updating overwrites in place |
 | `test` | `go test ./...` | Unit tests |
-| `test-e2e` | `bash scripts/uat/run.sh` | Automated UAT scenario suite |
+| `test-help` | `go test ./cmd/dcontext -run 'TestHelp|TestHelper|TestArchiveHelper' -count=1` | Daemon-free command-surface tests: help matrix, hidden-helper exclusion, `--archive-helper` marker protocol |
+| `test-e2e` | `bash scripts/uat/run.sh` | Automated UAT scenario suite; `test-e2e` depends on `build` — scenarios install the freshly built binary into an isolated `DOCKER_CONFIG` |
 | `test-all` | `test test-e2e` + `go vet ./...` | Full gate |
 
 The install path is `$(HOME)/.docker/cli-plugins` — the standard Docker CLI
@@ -200,7 +202,7 @@ hand. Top-level structure:
 | `search_gitignored` | bool | Whether search tooling includes gitignored files |
 | `brave_search` / `firecrawl` / `exa_search` / `tavily_search` / `ref_search` / `perplexity` / `jina` | bool | External search-provider toggles (all off here) |
 | `git` | object | Branching strategy (`"none"`), tag creation on milestones, branch-name templates |
-| `workflow` | object | Automation toggles: `research`, `plan_check`, `verifier`, `node_repair` (+ budget 2), `code_review` (depth `"standard"`), `pattern_mapper`, `post_planning_gaps`, `security_enforcement` (ASVS level 1, block on `"high"`), `test_automation`, `host_clean_tests`, `ui_phase`, `ui_safety_gate`, `ai_integration_phase`, `api_coverage_gate`, `human_verify_mode` (`"end-of-phase"`), `context_guard_mode` (`"warn"`), `discuss_mode` (`"discuss"`), `auto_advance` (false), `plan_bounce` (false, 2 passes), `auto_prune_state` (false) |
+| `workflow` | object | Automation toggles: `research`, `plan_check`, `verifier`, `nyquist_validation` (false), `node_repair` (+ budget 2), `code_review` (depth `"standard"`), `pattern_mapper`, `post_planning_gaps`, `security_enforcement` (ASVS level 1, block on `"high"`), `test_automation`, `host_clean_tests`, `ui_phase`, `ui_safety_gate`, `ai_integration_phase`, `api_coverage_gate`, `human_verify_mode` (`"end-of-phase"`), `context_guard_mode` (`"warn"`), `discuss_mode` (`"discuss"`), `auto_advance` (false), `plan_bounce` (false, 2 passes), `auto_prune_state` (false); remaining toggles present but false: `text_mode`, `research_before_questions`, `skip_discuss` |
 | `ship` | object | PR body section templates (headings, sources, fallbacks, per-section enable flags) |
 | `hooks` | object | `context_warnings` hook toggle |
 | `phase_naming` | string | `"sequential"` |

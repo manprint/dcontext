@@ -81,19 +81,25 @@ environment as `stopped`.
 ## Multiple environments
 
 Each environment gets a unique loopback port, reserved persistently across
-processes. Environments on different ports can run concurrently, and `activate`
-is a true switch:
+processes (scanned ascending from 2375). `activate` is a true switch: before
+switching, it auto-deactivates any other environment that conflicts with the
+target —
 
-- If another environment claims the **same port** and is running, `activate`
-  automatically stops that rival first.
-- Environments on different ports stay untouched.
+- any **other** environment whose env.json records the **same port** and whose
+  container is running (one dind daemon per port), and
+- the environment **currently selected as the Docker context**, regardless of
+  port — activating `prod` while `dev` is current stops `dev` too.
+
+Only non-selected environments on different ports keep running, so unrelated
+environments can run concurrently.
 
 ```bash
 docker dcontext create dev
 docker dcontext create prod
 
 docker dcontext activate dev   # switches context to dev's daemon
-docker dcontext activate prod  # switches again; dev keeps running (different port)
+docker dcontext activate prod  # switches again; dev was current, so it is stopped
+docker dcontext activate dev   # dev starts again; prod was current, so it is stopped
 ```
 
 List all environments (table, JSON, or names only):
@@ -116,12 +122,22 @@ docker dcontext export demo
 # -> environment 'demo' exported to ./demo-20260814T120000Z.tar.zst
 ```
 
+`--stdout` streams the archive bytes to stdout for piping (diagnostics stay on
+stderr):
+
+```bash
+docker dcontext export --stdout demo > demo.tar.zst
+```
+
 Import restores an archive as a new environment. The original name is read
-from the archive; `-f` replaces an existing environment:
+from the archive; `--name` overrides it, and `-f` replaces an existing
+environment:
 
 ```bash
 docker dcontext import ./demo-20260814T120000Z.tar.zst
 docker dcontext import -f ./demo-20260814T120000Z.tar.zst
+docker dcontext import --name demo ./backup.tar.zst
+cat ./demo-20260814T120000Z.tar.zst | docker dcontext import
 ```
 
 ## Remove

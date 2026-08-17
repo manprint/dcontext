@@ -54,7 +54,7 @@ docker dcontext --help
 ### Lifecycle
 
 ```bash
-# Create an environment (name must be a valid docker context name, e.g. [a-z0-9_-]+)
+# Create an environment (name must use lowercase letters, digits, '.', '_' or '-', max 63 chars)
 docker dcontext create demo
 
 # List environments (table, json, or quiet names only)
@@ -83,16 +83,17 @@ docker dcontext export demo
 # -> environment 'demo' exported to ./demo-20260814T120000Z.tar.zst
 ```
 
-Import restores an archive as a new environment (its original name is read from the archive; `-f` replaces an existing environment):
+Import restores an archive as a new environment (its original name is read from the archive; `--name` overrides it and `-f` replaces an existing environment):
 
 ```bash
 docker dcontext import ./demo-20260814T120000Z.tar.zst
 docker dcontext import -f ./demo-20260814T120000Z.tar.zst
+docker dcontext import --name demo --force ./backup.tar.zst
 ```
 
 ### Behavior notes
 
-- Each environment gets a unique loopback port (allocated and reserved across processes). Activating an environment automatically stops any other environment claiming the same port; environments on different ports can run concurrently.
+- Each environment gets a unique loopback port (allocated and reserved across processes). Activating an environment stops any other environment that claims the same port, and also stops the environment currently selected as the Docker context (a true switch, regardless of port); environments on other ports can run concurrently.
 - Environment state lives in `~/.dcontext/environments/<name>/env.json` (mode 0600, written atomically).
 - Commands that mutate state refuse to run when `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY`, or `DOCKER_CERT_PATH` are set — those variables would override the context selection.
 - Diagnostics go to stderr; stdout stays pure (scriptable output).
@@ -107,11 +108,13 @@ docker dcontext import -f ./demo-20260814T120000Z.tar.zst
 - `internal/archive/` — archive pack/extract engine (PAX tar + zstd)
 - `internal/registry/` — per-environment state registry (`~/.dcontext/environments`)
 - `internal/list/` — list rendering (table/json/quiet)
+- `internal/logging/` — leveled diagnostics to stderr (stdout stays pure)
 
 ## Testing
 
 ```bash
 make test          # unit tests
-make test-e2e      # automated UAT scenarios (scripts/uat/run.sh)
-make test-all      # strict runner regression + unit + e2e + go vet
+make test-help     # daemon-free command-surface tests (help matrix, hidden helpers, archive-helper protocol)
+make test-e2e      # automated UAT scenarios (scripts/uat/run.sh, includes a build)
+make test-all      # unit + e2e + go vet
 ```
