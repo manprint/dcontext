@@ -14,7 +14,7 @@ v1.3 adds `create --custom-image <name>`, selecting from a built-in curated test
 ## Phases
 
 - [x] **Phase 11: Curated Image Map and Resolution Contract** - Curated name→ref map as code constant, exact-match validation, pin policy, and import-substitution decision. (completed 2026-08-17)
-- [ ] **Phase 12: Create Pipeline Branch and CLI Surface** - `--custom-image` flag, step-3 resolution branch, post-pull digest capture, env Image field, and import honoring recorded ref.
+- [x] **Phase 12: Create Pipeline Branch and CLI Surface** - `--custom-image` flag, step-3 resolution branch, post-pull digest capture, env Image field, and import honoring recorded ref. (completed 2026-08-17)
 - [ ] **Phase 13: Custom-Image UAT and Quality Gates** - Dedicated custom-image e2e scenario, help-matrix extension, clean-host residue policy, and documentation.
 
 ## Phase Details
@@ -70,12 +70,17 @@ Plans:
   4. The suite is clean-host compliant: PRE-FLIGHT ghcr reachability check (never silently skipped), one pull per variant, and a documented owned-marker residue policy in POST-CLEANUP.
   5. User-facing and testing documentation match the implemented flag, map, digest, and warning behavior.
 
-**Plans**: TBD
+**Plans**: 2 plans
+
+Plans:
+
+- [ ] 13-01-PLAN.md — run.sh PRE-FLIGHT ghcr probe + skip recording (D-60), t-31 custom-image create, t-33 roundtrip (CIM-18, CIM-19)
+- [ ] 13-02-PLAN.md — t-32 no-daemon help matrix + docs sweep (CIM-18, CIM-20)
 
 ## Progress
 
 | Phase | Plans Complete | Status | Verification Status | Completed |
 |-------|----------------|--------|---------------------|-----------|
 | 11. Curated Image Map and Resolution Contract | 1/1 | Complete    | — | 2026-08-17 |
-| 12. Create Pipeline Branch and CLI Surface | 2/2 | In Progress| — |  |
+| 12. Create Pipeline Branch and CLI Surface | 2/2 | Complete    | — | 2026-08-17 |
 | 13. Custom-Image UAT and Quality Gates | 0/0 | not_started | — | — |
