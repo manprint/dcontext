@@ -1,1 +1,48 @@
-[{"name":"alpha","status":"running","active":false,"version":"29.7.2","image":"docker:29.7.2-dind","size":"-","created":"2026-08-13T09:00:00Z"},{"name":"beta","status":"running","active":true,"version":"29.7.2","image":"docker:29.7.2-dind","size":"1.1GB","created":"2026-08-13T09:00:00Z"},{"name":"gamma","status":"stopped","active":false,"version":"29.7.2","image":"docker:29.7.2-dind","size":"-","created":"2026-08-13T09:00:00Z"},{"name":"delta","status":"missing","active":false,"version":"29.7.2","image":"docker:29.7.2-dind","size":"-","created":"2026-08-13T09:00:00Z"},{"name":"epsilon","status":"partial","active":false,"version":"","image":"","size":"-","created":""}]
+[
+  {
+    "name": "alpha",
+    "status": "running",
+    "active": false,
+    "version": "29.7.2",
+    "image": "docker:29.7.2-dind",
+    "size": "-",
+    "created": "2026-08-13T09:00:00Z"
+  },
+  {
+    "name": "beta",
+    "status": "running",
+    "active": true,
+    "version": "29.7.2",
+    "image": "docker:29.7.2-dind",
+    "size": "1.1GB",
+    "created": "2026-08-13T09:00:00Z"
+  },
+  {
+    "name": "gamma",
+    "status": "stopped",
+    "active": false,
+    "version": "29.7.2",
+    "image": "docker:29.7.2-dind",
+    "size": "-",
+    "created": "2026-08-13T09:00:00Z"
+  },
+  {
+    "name": "delta",
+    "status": "missing",
+    "active": false,
+    "version": "29.7.2",
+    "image": "docker:29.7.2-dind",
+    "size": "-",
+    "created": "2026-08-13T09:00:00Z"
+  },
+  {
+    "name": "epsilon",
+    "status": "partial",
+    "active": false,
+    "version": "",
+    "image": "",
+    "size": "-",
+    "created": ""
+  }
+]
+

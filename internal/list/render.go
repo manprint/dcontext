@@ -38,7 +38,9 @@ type jsonRow struct {
 }
 
 // RenderJSON writes rows as a JSON array of objects (D-09). Zero rows render
-// as [] (the slice is non-nil, so encoding/json never emits null).
+// as [] (the slice is non-nil, so encoding/json never emits null). Output is
+// pretty-printed (2-space indent) and ends with a blank line so the shell
+// prompt is not glued to the JSON block.
 func RenderJSON(w io.Writer, rows []Row) error {
 	out := make([]jsonRow, 0, len(rows))
 	for _, r := range rows {
@@ -52,7 +54,13 @@ func RenderJSON(w io.Writer, rows []Row) error {
 			Created: r.Created,
 		})
 	}
-	return json.NewEncoder(w).Encode(out)
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(out); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, "\n")
+	return err
 }
 
 // RenderQuiet writes one environment name per line (docker -q convention).
