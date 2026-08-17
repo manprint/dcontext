@@ -635,7 +635,15 @@ func verifyImageState(ref, digest string, state dockerops.ImageState) error {
 	return fmt.Errorf("archived image digest mismatch: want %s", digest)
 }
 
-func imageReference(env registry.Env) string { return "docker:" + env.Version + "-dind" }
+// imageReference returns the ref to pull for an imported env: the recorded
+// curated image ref verbatim (D-54, custom envs), else the host-paired
+// docker:<Version>-dind (D-37, legacy archives — backward compatible).
+func imageReference(env registry.Env) string {
+	if env.Image != "" {
+		return env.Image
+	}
+	return "docker:" + env.Version + "-dind"
+}
 
 func cleanupImportDir(ctx context.Context, opts RunOptions, dir string) error {
 	if !pathExists(dir) {
