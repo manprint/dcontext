@@ -292,6 +292,99 @@ func TestRunCustomImageSuccess(t *testing.T) {
 	}
 }
 
+// ─── custom-image regressions (D-41/D-50/D-51/D-52/D-56, CIM-07/10/14/15) ───
+
+func TestRunDefaultPathNeverUsesPullImageState(t *testing.T) {
+	root := t.TempDir()
+	opts, h, _, _ := testOpts(t) // no CustomImage set
+
+	if err := Run(context.Background(), root, "testenv", opts); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	env := readEnv(t, filepath.Join(root, "testenv", "env.json"))
+	if env.Image != "" {
+		t.Fatalf("default path must leave Image empty (D-53), got %q", env.Image)
+	}
+	if h.pullStateSeen {
+		t.Fatal("default path must never call PullImageState (D-50 byte-identical)")
+	}
+	if env.Digest != testDigest2 {
+		t.Fatalf("default digest must still come from DistributionInspect (D-50), got %q", env.Digest)
+	}
+	if got := strings.Join(h.pulled, ","); got != "docker:29.7.2-dind" {
+		t.Fatalf("default pull must be the resolved tag (D-50), got %v", h.pulled)
+	}
+}
+
+func TestRunCustomImageEmptyRepoDigestsFailsClosed(t *testing.T) {
+	root := t.TempDir()
+	opts, h, c, _ := testOpts(t)
+	opts.CustomImage = "dind-official-full"
+	h.pullState = dockerops.ImageState{Exists: true} // no RepoDigests
+
+	err := Run(context.Background(), root, "testenv", opts)
+	assertRollbackState(t, err, root, "testenv", true)
+	if len(h.created) != 0 || len(c.created) != 0 {
+		t.Fatalf("fail-closed must precede any container/context mutation (CIM-15), got %v %v", h.created, c.created)
+	}
+	ej := filepath.Join(root, "testenv", "env.json")
+	if got := readEnv(t, ej); got.Status != "creating" {
+		t.Fatalf("env.json must stay creating (D-29), got %q", got.Status)
+	}
+	if got := readEnv(t, ej); got.Digest != "" {
+		t.Fatalf("no digest key may reach env.json (D-41), got %q", got.Digest)
+	}
+}
+
+func TestRunCustomImageHostVersionUnreadableOmitsWarning(t *testing.T) {
+	root := t.TempDir()
+	opts, h, _, stderr := testOpts(t)
+	opts.CustomImage = "dind-official-full"
+	h.svErr = errors.New("daemon gone") // best-effort read fails
+
+	if err := Run(context.Background(), root, "testenv", opts); err != nil {
+		t.Fatalf("host-version read failure must NOT abort custom create (D-52): %v", err)
+	}
+	if strings.Contains(stderr.String(), "warning: env daemon version") {
+		t.Fatalf("warning must be omitted when host version is unreadable, got: %s", stderr.String())
+	}
+	if env := readEnv(t, filepath.Join(root, "testenv", "env.json")); env.Version != "29.7.2" {
+		t.Fatalf("actual env version must still be recorded (D-48), got %q", env.Version)
+	}
+}
+
+func TestRunCustomImageWarningOnMismatch(t *testing.T) {
+	root := t.TempDir()
+	opts, h, _, stderr := testOpts(t)
+	opts.CustomImage = "dind-official-full"
+	opts.Verify = fakeVerifier{version: "29.7.2", driver: "overlayfs"}
+	h.sv = client.ServerVersionResult{Version: "20.10.0"}
+
+	if err := Run(context.Background(), root, "testenv", opts); err != nil {
+		t.Fatalf("mismatch must be a warning, not an error (D-51): %v", err)
+	}
+	if !strings.Contains(stderr.String(), "warning: env daemon version 29.7.2 does not match host 20.10.0 (recorded actual)") {
+		t.Fatalf("missing mismatch warning, got: %s", stderr.String())
+	}
+	if env := readEnv(t, filepath.Join(root, "testenv", "env.json")); env.Version != "29.7.2" {
+		t.Fatalf("custom env must record ACTUAL version (D-48), got %q", env.Version)
+	}
+}
+
+func TestRunRevalidatesCustomImageAtTop(t *testing.T) {
+	root := t.TempDir()
+	opts, h, c, _ := testOpts(t)
+	opts.CustomImage = "bogus-image"
+
+	err := Run(context.Background(), root, "testenv", opts)
+	if err == nil || !strings.Contains(err.Error(), "invalid custom image") {
+		t.Fatalf("Run must re-validate CustomImage (D-56), got %v", err)
+	}
+	if len(h.events) != 0 || len(c.created) != 0 {
+		t.Fatalf("no daemon/mutation before validation, got %v %v", h.events, c.created)
+	}
+}
+
 // ─── failure injection per pipeline step (D-28..D-31) ───
 
 func TestRunFailContextCreate(t *testing.T) {
