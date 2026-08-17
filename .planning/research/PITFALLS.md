@@ -1,286 +1,260 @@
-# Pitfalls Research — v1.1 Import/Export Streaming + --name + rclone
+# Pitfalls Research — v1.3 custom-image support
 
-**Domain:** Adding stdin/stdout streaming, `--name` flag, and dockerized rclone UAT to dcontext CLI plugin
-**Researched:** 2026-08-14
-**Confidence:** HIGH (source code analysis of existing export/import pipeline + standard Go I/O patterns + rclone integration docs)
+**Domain:** Adding `create --custom-image <name>` curated-image selection to the dcontext dind create pipeline
+**Researched:** 2026-08-17
+**Confidence:** HIGH (live source analysis of both GHCR image entrypoints + official 29.x dockerd-entrypoint.sh + current create/import Go code)
+
+## Verified Facts (basis for this research)
+
+| Fact | Verification |
+|------|--------------|
+| `ghcr.io/manprint/dind-official-full` exists, tags `1.0.0`–`1.0.3`, `v1.0.x`, `latest`; multi-arch index (amd64+arm64) | GHCR registry API, live |
+| `ghcr.io/manprint/dind-official-full-minimal` exists, tags `1.0`, `1.0.3`, `v1.0.3`, `latest` | GHCR registry API, live |
+| Full image config: `User: alpine` (uid 1000), `Entrypoint: /usr/local/bin/dev-entrypoint.sh`, `DOCKER_TLS_CERTDIR=/certs` baked in, `DOCKER_VERSION=29.7.2`, `JAVA_HOME=…/java-21-openjdk`; created 2026-08-17 | Image config blob, live |
+| Minimal image config: `Entrypoint: /usr/local/bin/dev-entrypoint-minimal.sh` — a **different script** (no pm2), same dispatch skeleton; `DOCKER_VERSION=29.7.2`, buildx 0.36.1, compose 5.4.0 | Image config blob, live |
+| Both entrypoints dispatch: no args → background `dockerd-entrypoint.sh` (root via `sudo -n`) → certs+dockerd; `dockerd <args>` → `exec sudo -n -- dockerd-entrypoint.sh dockerd <args>` → official entrypoint → cert gen → `exec dockerd <explicit args>` (args **preserved**); other argv → `docker-entrypoint.sh` as alpine | Entrypoint layer contents, live |
+| Official 29.x `_tls_generate_certs` is idempotent: `[ -s ]` guards keep existing CA/server/client keys+certs; client key `chmod 0644`; `fix_runtime` does `chmod -R a+rX /certs` after socket ready | docker-library/docker master `29/dind/dockerd-entrypoint.sh`, live |
+| `docker:29.7.2-dind` exists on Docker Hub | Hub API, live |
+| Import re-creates env containers as `imageReference(env) = "docker:" + env.Version + "-dind"` — custom envs would re-import as **stock** dind | `internal/lifecycle/import.go:638` |
+| `Env` struct has no image-ref field (SchemaVersion, Name, Version, CreatedAt, Status, Port, Digest, PreviousContext) | `internal/registry/env.go:30` |
+| Current create captures digest **pre-pull** via `DistributionInspect` (index digest); `PullImageState` (pull → `InspectImage` → `RepoDigests`) exists for post-pull capture | `internal/create/create.go:172`, `internal/dockerops/dockerops.go:137` |
+| t-09 asserts `env_ver == host_ver` — copying it into a custom-image UAT would fail (29.7.2 ≠ host 20) | `scripts/uat/t-09-create-basic.sh:42` |
+| HLP-06: help must not contact the daemon (v1.2 contract) — curated names in help are static data | `.planning/milestones/v1.2-REQUIREMENTS.md` |
+
+---
 
 ## Critical Pitfalls
 
-### Pitfall 1: Non-seekable stdin breaks SpoolImport's entire identity model
+### Pitfall 1: Export/import silently substitutes a custom image with stock dind
 
 **What goes wrong:**
-`SpoolImport` (import.go:42–89) enforces `info.Mode().IsRegular()` and `Seek(0, io.SeekStart)` — it validates the source by seeking back and re-reading. Stdin from `rclone cat | docker dcontext import` is a pipe: `os.Stat` returns a non-regular mode, and seeking fails with `ESPIPE`. The import command crashes before any validation. Even if you remove the regular-file check, `SourcePathChanged` (import.go:102–126) calls `os.Stat(path)` on the original filename (which for stdin is `/dev/stdin` or doesn't exist) — the identity check breaks.
+A custom-image env records `env.json.Version = 29.7.2` (the env daemon's actual version, per the existing mismatch-recording path). `internal/lifecycle/import.go:638` rebuilds any env container as `docker:<Version>-dind` → `docker:29.7.2-dind`, the **stock** official image. Export a custom env (pm2 home, custom entrypoint, java) → import it → the container comes back as plain official dind: same data, different runtime behavior, no signal to the user.
 
 **Why it happens:**
-The entire import safety model is built around: (1) spool to immutable temp file, (2) validate hash/identity, (3) acquire lock, (4) re-validate identity. All of this relies on the source being a seekable regular file. Stdin is neither regular nor seekable.
+`Env` has no image-reference field, and import's image choice is derived from `Version` alone. The v1.0–v1.2 assumption "Version uniquely identifies the image" breaks the moment a custom image shares the version chain namespace.
 
 **How to avoid:**
-- Create a new `SpoolImportReader(r io.Reader, sourceName string) (*ImportSource, error)` path that streams from an arbitrary `io.Reader` to the spool without requiring seekability for the *input* side.
-- The spool itself is still a seekable temp file (needed for the two-pass inspect+extract pattern in `archive.Extract`).
-- Remove the `IsRegular()` check for the stdin path but keep it for the file path.
-- `SourcePathChanged` becomes irrelevant for stdin (no original path to recheck) — skip it when source is a pipe.
-- Lock acquisition timing changes: with file-based import, you can inspect before locking. With stdin, you *must* spool completely before locking (you can't re-read stdin). This means the spool-then-lock pattern is correct for stdin but the lock-then-revalidate pattern needs adjustment.
-- The import command needs a new code path: detect `os.Stdin` is a pipe → `SpoolImportReader(os.Stdin, "stdin")` → skip `SourcePathChanged` → proceed to `Import`.
+- Decide in requirements, before coding: (a) add `ImageRef` (or `CustomImage`) to `Env` (schema bump + import uses it verbatim, pull by ref), (b) reject export/import of custom-image envs with a clear error, or (c) explicitly document+accept substitution. (a) is the only behavior-preserving option and matches the milestone's "preserving existing behavior, data streams, and safety guarantees".
+- Import must pull by the recorded ref (use the existing `PullImageState` seam) and record the pulled digest, exactly like create.
 
 **Warning signs:**
-`import archive must be a regular file` error when piping; `ESPIPE` on seek; `SourcePathChanged` returns error about missing file.
+`env.json` for a custom env contains no image marker; `docker dcontext import` of a custom env boots with no pm2 and no custom entrypoint behavior; list output cannot distinguish custom from stock.
 
 **Phase to address:**
-Phase implementing IMP-02 (import from stdin). Must be designed together with the `--name` flag since both modify `Import`'s entry point.
+Phase 11 (requirements/design — schema decision) + Phase 12 (Env field + import path).
 
 ---
 
-### Pitfall 2: Export to stdout loses atomic commit — partial writes corrupt the pipe
+### Pitfall 2: `latest` tag mutability vs the "curated TESTED" claim — digest capture TOCTOU
 
 **What goes wrong:**
-Current export (export.go:68–100) writes to a temp file, syncs, then renames. The rename is the commit point — either the full archive exists or nothing. With `export --stdout`, the archive bytes go directly to the pipe (stdout → rclone rcat). If the process is killed mid-write (SIGPIPE from rclone, SIGTERM from user, OOM), the downstream receives a partial, unseekable, truncated zstd stream. There is no atomicity — the reader gets a corrupted archive with no way to detect it was incomplete.
+Both curated refs are `:latest`, which moves. The map claims "tested", but the tested artifact is a moving target: today's pull ≠ the digest that was validated. Worse, the digest captured into `env.json` may not be the digest of the image actually pulled: the existing create path inspects **before** the pull (`DistributionInspect` → index digest), so a tag move between inspect and pull records a digest for a manifest that was never pulled.
 
 **Why it happens:**
-Pipe semantics are fire-and-forget: once bytes enter the pipe, they're committed. You cannot "un-write" them. zstd's `enc.Close()` finalizes the frame — if you never call it (because you were killed), the frame is structurally incomplete and `zstd.NewReader` will fail with `zstd: invalid input` or a checksum error. But the error surfaces at the *reader* side (rclone, or the eventual `docker dcontext import`), not at the writer side.
+`latest` is mutable by definition; the v1.0 rule "never implicit latest" applied to the *version chain*, and the custom path intentionally uses `latest` refs. Versioned tags (1.0.3, v1.0.3) exist on both images — verified live — so pinning is possible.
 
 **How to avoid:**
-- Accept that stdout export has no atomicity. Document this explicitly: "export to stdout is best-effort; verify the archive with `zstd -t` after import."
-- Always call `enc.Close()` / `tw.Close()` in a deferred function — even on error. The zstd encoder needs Close to flush the final frame. Use `defer enc.Close()` immediately after creation.
-- Check `enc.Close()` error. With `zstd.NewWriter`, Close can return a write error that is only visible at close time (buffered final block). If you ignore it, the reader gets a truncated stream.
-- Set `SIGPIPE` signal handling to ignore (default Go behavior: SIGPIPE = program termination). Actually, Go ignores SIGPIPE on stdout when stdout is a pipe and is not a terminal. But if rclone closes its stdin early (SIGPIPE), the export process gets SIGPIPE on write, which Go translates to `EPIPE` → `io.ErrShortWrite` or similar. Handle `EPIPE` as "downstream closed early" with a clear message, not a crash.
-- Consider writing to a temp file first even for `--stdout` mode, then streaming the temp file to stdout. This lets you validate the archive integrity before writing, at the cost of disk I/O. Tradeoff: doubles disk usage, but catches corruption before it enters the pipe.
-- Print the archive size to stderr after completion so rclone rcurl can verify.
+- Capture the digest **after** the pull from the local image (`PullImageState` → `RepoDigests`), not from a pre-pull `DistributionInspect`. This makes `env.json.Digest` truthfully "the digest that was pulled" (t-09 already asserts `sha256:` prefix — keep that contract).
+- Prefer mapping curated names to **versioned tags** (`1.0.3`) or even `@sha256:` pinned refs. If `latest` must stay, record the tested digest in the curated map and emit a non-blocking stderr warning when the pulled digest differs ("curated image moved from tested digest …").
+- Decide and document the digest semantics for multi-arch: index digest (DistributionInspect) vs stored platform manifest digest (RepoDigests). Consumers (list, export metadata) treat digest as opaque — consistency matters more than which level.
 
 **Warning signs:**
-`zstd: invalid input` on the import side of a pipe; export hangs without output; partial archive visible in rclone remote; no stderr message after export.
+`env.json.Digest` differs between two identical creates; a "tested" image whose behavior changed without a version bump; flaky "tested at digest X" claims in docs.
 
 **Phase to address:**
-Phase implementing IMP-03 (export to stdout). The temp-file-first approach is the safe default; document the no-temp alternative as "unsafe" for future consideration.
+Phase 12 (custom resolve + digest capture). The versioned-tag pin decision belongs in Phase 11.
 
 ---
 
-### Pitfall 3: --name flag silently creates env.json name/directory name/context name triple mismatch
+### Pitfall 3: Version-mismatch warning fires on EVERY custom create — UAT must not reuse stock assertions
 
 **What goes wrong:**
-The archive's `env.json` has `"name": "<original>"` (set at create time). The archive root directory is also `<original>/`. When importing with `--name newname`, three things diverge: (1) the directory becomes `~/.dcontext/environments/newname/` but env.json inside still says `"name": "<original>"`, (2) the Docker context is `dcontext-newname` but env.json has the old name, (3) `validateEnv` in archive.go:855–866 checks `env.Name != root` — if the archive root is `<original>` but you're extracting as `newname`, this validation fails.
+Host daemon is 20; curated images run dockerd 29.7.2 (verified `DOCKER_VERSION=29.7.2` in both image configs). The existing post-boot verify (`create.go:298`) therefore emits the pairing warning and records `env.Version = 29.7.2` on every single custom create. A custom-image UAT written by copying t-09 (`assert_eq "${env_ver}" "${host_ver}"`, t-09:42) fails by design. Additionally, a 29.7.2 dockerd on a host-20 daemon's kernel may land on the vfs driver (old kernels/iptables) — the existing "warn on vfs, never assert" rule (Pitfall 5 in v1.0 research) must be preserved, not turned into a failure.
 
 **Why it happens:**
-The archive format hardcodes the name at three levels: tar root directory name, env.json `name` field, and archive identity checks. The current `validateEnv` (archive.go:855) explicitly rejects env.json name ≠ root. Changing the name at import time requires updating all three, but the archive is read-only.
+The pairing logic was built for the version chain, where mismatch is the exception. For custom images mismatch is the *default state*, so "warning" becomes routine noise and tests need an inverted expectation.
 
 **How to avoid:**
-- After extraction but before the atomic rename, patch `env.json` in the staged directory: update `"name"` to the new name. This is safe because the stage is a temp dir.
-- Also rename the extraction subdirectory from `<original>` to `<newname>` within the stage.
-- The `validateEnv` check in `archive.Inspect` runs against the *archive's* root — this is fine. The rename happens *after* inspection, during the staging phase.
-- Update `Import` to accept an optional `overrideName` parameter. When set: (1) extract to stage as normal, (2) rename the extracted root dir to `overrideName`, (3) patch `env.json` name field, (4) update the inspection's `RootName` to `overrideName` for lock acquisition.
-- Validate the new name with `create.ValidateName` (already required).
-- The `--name` flag must be incompatible with `--force` when the target name already exists (same env, different name → confusing state). Or: allow it (force replaces the *existing* env with that name).
+- Custom-image UAT asserts: exit 0; **warning present** on stderr; `env.json.version == "29.7.2"` (recorded actual); digest `sha256:` prefix; context TLS-reachable; no vfs *failure* (warning tolerated).
+- The warning text should name the custom image ("custom image … runs daemon 29.7.2, host is 20") so users understand the mismatch is expected for curated images, not a bug.
+- Keep `recordedVersion = envVersion` semantics — do not record the host version for custom envs (that would poison import image choice even harder).
 
 **Warning signs:**
-`archive invalid: env.json name does not match root` after `--name` flag; Docker context pointing to wrong env directory; `activate` fails after import with custom name because env.json name ≠ directory name.
+Custom UAT failing on version equality; users reporting the pairing warning as a bug; env.json recording the host version instead of the env daemon version.
 
 **Phase to address:**
-Phase implementing IMP-01 (--name flag). Must be designed with IMP-02 (stdin import) since both modify the import entry point.
+Phase 12 (verify path) + Phase 13 (custom UAT scenario).
 
 ---
 
-### Pitfall 4: Broken pipe / SIGPIPE from rclone kills export silently
+### Pitfall 4: Unknown/invalid `--custom-image` names — silent fallback or late validation
 
 **What goes wrong:**
-When piping `docker dcontext export X | rclone rcat remote:file`, if rclone fails (network error, auth failure, disk full on remote), it closes its stdin early. The export process's stdout write fails with `EPIPE`. By default, Go ignores SIGPIPE on non-FD-2 file descriptors when stdout is not a terminal, but the behavior is subtle: the program receives a write error on `io.Copy`, not a signal. If the error is not checked (it often isn't in `io.Copy` calls inside `archive.Pack`), the export process exits 0 despite writing an incomplete archive. rclone also exits non-zero but the shell's `PIPEFAIL` catches this only if the user sets it.
+`--custom-image bogus` must fail loudly with the list of valid names. Two failure modes are common: (1) silently falling back to the default version-chain image (user believes a custom image is running — P1's trust problem compounds), or (2) validating the name only after daemon contact / lock acquisition / port allocation, mutating state or wasting time on a pure-input error.
 
 **Why it happens:**
-Go's default SIGPIPE handling: on Linux, SIGPIPE is ignored for PID 1 and for non-terminal stdout. The write to a closed pipe returns `EPIPE` as a normal error. But the error must propagate through: `enc.Write` → `tw.Write` → `io.Copy` → Pack's write callback. If any layer swallows the error (e.g., `io.Copy` to `os.Stdout` where the error is not checked), the process exits 0.
+`--custom-image` is a new flag grafted onto a pipeline whose validation stage (D-31, `ValidateName`) predates it. It is tempting to validate against the map lazily inside the resolve step.
 
 **How to avoid:**
-- In `export.go`'s new stdout path: do NOT call `archive.Pack` directly. Instead, write to a temp file first (see Pitfall 2), then stream the temp file to stdout with checked `io.Copy`.
-- If you must stream directly to stdout: check every write return value. `zstd.NewWriter(os.Stdout)` — the encoder buffers; its Close flushes. But the Flush/Close errors must be propagated.
-- Set `GOPIPE` handling: explicitly `signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)` and handle it, or rely on Go's default (which does translate to error returns on write). The key is: **never ignore the return value of io.Copy or enc.Close**.
-- Add a `--stdout` specific error message: "export interrupted: archive may be incomplete" on any write error.
+- Validate the name against the curated map as a pure lookup in the same early stage as `ValidateName`, before locks, port reservation, `ServerVersion`, or any `Host` call. Unknown name → error naming valid choices (exact strings, case-sensitive).
+- Never branch to the default path when the flag is present-but-unknown; an explicit flag always wins or errors.
+- Unit-test: each valid name resolves to its internal ref; each invalid name errors without any `Host` interaction (fake Host with panic-on-call map).
 
 **Warning signs:**
-Export exits 0 but archive is corrupt; rclone shows "unexpected EOF" on the receiving end; no error message from export despite pipe failure.
+Create succeeding with the default image while `--custom-image` was passed; validation happening after pull starts; help implying names that create rejects.
 
 **Phase to address:**
-Phase implementing IMP-03 (export to stdout). Error handling must be explicit in the design, not an afterthought.
+Phase 11 (flag + map + validation).
 
 ---
 
-### Pitfall 5: zstd encoder/decoder close semantics — finalization is not optional
+### Pitfall 5: Help lists curated names but must not contact the daemon
 
 **What goes wrong:**
-`zstd.NewWriter` allocates an encoder that buffers the final frame. `enc.Close()` flushes the end-of-frame marker and performs a final write. If `enc.Close()` is not called (e.g., early return without defer, or the error from Close is ignored), the archive is a truncated zstd frame. The *reader* sees `io.EOF` from the tar reader before all entries are processed, or `zstd: invalid input` from the decoder.
-
-The current `archive.Pack` (archive.go:154–268) correctly calls `enc.Close()` and checks the error. But a new stdout export path that bypasses `Pack` or creates its own encoder chain might skip Close or defer it incorrectly.
-
-Similarly, `archive.Inspect` (archive.go:347–421) creates `zstd.NewReader` with `io.TeeReader` and defers `dec.Close()`. A stdin import that streams through a pipe might need a different Close pattern (the decoder must be fully consumed before Close, not the other way around).
+`create --help` must document the flag and list both tested images (milestone target). v1.2 contract HLP-06/HLP-07: help performs no daemon contact, registry mutation, lock, or prompt, with stable stream/exit behavior. If the help text is generated from live resolution (`DistributionInspect` to confirm tags) or from the curated map after a daemon call, help breaks offline and in isolated-HOME tests.
 
 **Why it happens:**
-zstd's Close is not idempotent — calling it twice panics. Deferred Close after a normal Close causes a double-close panic. The encoder's Close can also fail (disk full on temp file export, broken pipe on stdout export), and the error is often swallowed by `defer`.
+The curated list lives in code (a map) but "tested" invites live verification; the temptation is to refresh/validate it at help time.
 
 **How to avoid:**
-- Pattern for encoder: create → defer Close (check error via named return or err channel) → write entries → flush → Close called by defer. Never call Close explicitly AND defer it.
-- Pattern for decoder: consume all data (read until EOF) → Close → check error. The decoder's Close verifies the checksum. Consuming to EOF before Close is mandatory for integrity.
-- For stdout export: use `zstd.NewWriter(os.Stdout)` with `defer enc.Close()` and a named return that captures the Close error: `defer func() { if cErr := enc.Close(); cErr != nil && err == nil { err = cErr } }()`.
-- For stdin import: the spool handles this already (archive.Extract takes a seekable reader). No change needed if you spool first.
+- Render help names from the static in-code map; zero `Host` usage in the help path (same discipline as v1.2).
+- Extend the existing help matrix UAT: `docker dcontext create --help` under isolated HOME / no-daemon shows the flag + exactly the two names, exit 0, no daemon contact (assert via fake/error-injection or no-daemon env).
+- Keep the help listing byte-stable for the automated test (do not append registry-derived data).
 
 **Warning signs:**
-`zstd: invalid input` on import; `double Close` panic in tests; export archive missing final frame; import reads partial archive without error.
+Help hanging or failing offline; help output changing between runs; help triggering pulls.
 
 **Phase to address:**
-Both IMP-02 and IMP-03 phases. The encoder/decoder lifecycle is a shared concern.
-
----
-
-### Pitfall 6: rclone-in-Docker UAT creates leaked containers and temp remotes
-
-**What goes wrong:**
-The UAT for rclone integration (IMP-04) needs to: (1) run rclone in a container, (2) set up a temporary local remote (e.g., `rclone config create templocal local /tmp/rclone-test`), (3) pipe data through it, (4) clean up. Failure modes:
-- rclone container not removed on test failure → orphaned privileged container (the test harness `register_owned_fixture` catches known containers but not dynamically-named ones).
-- rclone config stored inside the container's filesystem → lost on container removal, but if stored on a bind mount, conflicts with host rclone config.
-- Cleanup of the temporary remote not executed if the test fails mid-pipe.
-- rclone's `rcat` command writes a `.partial` file then renames — if the container is killed, the partial file remains on the remote.
-
-**Why it happens:**
-Docker-in-Docker testing adds a layer of indirection: the test harness controls the host docker, but rclone's docker container manages its own filesystem. Cleanup must happen at two levels: container removal AND remote data removal.
-
-**How to avoid:**
-- Use `docker run --rm` for the rclone container (auto-removes on exit).
-- Store rclone config as a CLI flag (`--config /dev/null` + inline config) or as a bind-mounted temp file from the WORK dir.
-- For the local remote: the path inside the rclone container should be a bind mount from the WORK dir (which the harness cleans up).
-- `register_owned_fixture` must include the rclone container name.
-- Test script must have a trap: `trap 'cleanup' EXIT` that runs `docker rm -f` on the rclone container AND removes the temp remote data.
-- Use `rclone config create --all` with explicit flags rather than interactive config.
-
-**Warning signs:**
-Orphaned `rclone` containers after test run; `docker ps -a` shows rclone containers from previous test runs; temp remote data in `/tmp` after test completion; test hangs waiting for rclone container that never starts.
-
-**Phase to address:**
-Phase implementing IMP-04 (rclone UAT). This is a testing concern, not a feature concern — but it must be designed before implementation.
-
----
-
-### Pitfall 7: stdin import with --name must not skip archive validation for speed
-
-**What goes wrong:**
-When importing from stdin, there's temptation to skip the `archive.Inspect` pass (validation) and go straight to extraction, because "the data is coming from a trusted pipe (rclone cat)." But rclone can serve corrupted data (network bit-rot, partial upload, cache inconsistency), and the pipe might be truncated. If validation is skipped, a corrupt archive extracts partial data, the environment is in an undefined state, and the atomic-swap commits it.
-
-**Why it happens:**
-stdin feels "ephemeral" — there's no file to go back to. Developers optimize for latency by combining validation and extraction into a single pass. But the existing two-pass model (Inspect → Extract) exists precisely to catch corruption before writing anything.
-
-**How to avoid:**
-- Enforce the two-pass model for stdin too. The spool temp file is the key: `io.Copy(spool, stdin)` completes the spool, then the spool is seekable for the normal Inspect→Extract pipeline.
-- The spool file is deleted after Import completes (or on error). This is already the pattern in `SpoolImport`.
-- For large environments, this means the full archive must be buffered to disk before any validation or extraction. Accept this cost — it's the price of safety. Document it.
-- Future optimization: streaming validation + extraction in a single pass (complex, error-prone, deferred).
-
-**Warning signs:**
-Partial environment directory after failed import; env.json present but data dir empty; `activate` succeeds but container fails to start because images are corrupt.
-
-**Phase to address:**
-Phase implementing IMP-02 (import from stdin). Validation is non-negotiable.
-
----
-
-### Pitfall 8: Docker context update when --name changes the environment identity
-
-**What goes wrong:**
-The Docker context is named `dcontext-<name>` and stores the endpoint (TLS cert paths, host address). When `--name newname` is used during import, the context must be created as `dcontext-newname`. But the archive's env.json still has the old name in `previousContext`, `port`, and other fields. If the context is created with the old name's endpoint info (which might reference cert paths that don't exist for the new env), activation fails.
-
-**Why it happens:**
-The context creation happens inside `normalImport`/`forceImport` using the env's port and cert paths. These come from the *archive's* env.json, not the new name. The cert paths are relative to the env directory (`envDir + "/certs"`), which is correct after the rename. But the context creation call uses the *new* envDir, so the paths are correct. The issue is subtler: `previousContext` in the archived env.json points to whatever the original machine's previous context was — it's meaningless on the new machine.
-
-**How to avoid:**
-- After patching env.json with the new name (Pitfall 3), also clear or reset `previousContext` to `"default"` (or the current context at import time).
-- The context creation in `normalImport`/`forceImport` uses `ctxOps.Create(ctx, name, env.Port, filepath.Join(envDir, "certs"))` — this already uses the `name` parameter (the *new* name), so the context endpoint is correct.
-- For `--force` import: the old env's context is removed first, then the new one created. This is correct.
-
-**Warning signs:**
-`activate` after `--name` import fails with `tls: certificate signed by unknown authority` (cert paths wrong); `docker context inspect dcontext-newname` shows endpoint pointing to old env's certs.
-
-**Phase to address:**
-Phase implementing IMP-01 (--name flag). Context creation is already parameterized by name — just verify it works correctly with the renamed env.
+Phase 11 (flag/help) + Phase 13 (help-matrix UAT extension).
 
 ---
 
 ## Moderate Pitfalls
 
-### Pitfall 9: Export --stdout requires the environment to be stopped — but stopping while piping is confusing
+### Pitfall 6: e2e/clean-host impact — ghcr pulls, registry access, cached images
 
 **What goes wrong:**
-Export requires the container to be stopped (export.go:47–48: `if state.Running { return error }`). But `export --stdout` implies the user wants to pipe immediately. If the env is running, the export command must stop it first, then export to stdout. The user sees: (1) stop message, (2) silent period while archive is created, (3) stdout bytes flow. If they're piping to rclone, the rclone process starts immediately and waits — but the export hasn't started yet. rclone might timeout.
+The custom UAT pulls ~750 MB+ (full image: 732 MB base layer) from ghcr.io on every run. Risks: offline/air-gapped dev hosts can't run the scenario; GHCR anonymous rate limits flake CI; pulls make the suite slow and network-dependent; the pulled image stays cached on the host daemon after the suite (POST-CLEANUP only checks containers/contexts/dirs per the host-clean contract); `latest` re-resolves on every pull.
 
 **Why it happens:**
-The stop-then-export lifecycle is sequential but the pipe is set up before the export command runs. `docker dcontext export X | rclone rcat remote:file` sets up the pipe at shell level. If export takes 30s to stop + archive, rclone waits 30s with an open stdin. rclone's default timeout is generous but not infinite.
+The existing suite runs entirely on the host daemon with already-present `docker:*` images. Custom images introduce the first external-registry dependency.
 
 **How to avoid:**
-- Print a clear message to stderr before stopping: "stopping environment 'X' for export..."
-- If `--stdout` is used, consider an option to stream from the stopped state without re-starting (i.e., export is always stopped — this is already the case, just communicate it).
-- Document: "export stops the environment first; pipe recipients should have appropriate timeouts."
-- rclone's `--contimeout` flag handles this, but the UAT should test with a generous timeout.
+- Pre-flight registry reachability check with a clear abort message (mirror the existing PRE-FLIGHT abort style) — never silently skip the scenario (contract: all behaviors auto-verified).
+- One pull per variant per run, reused across assertions; if both variants are used, pull each once.
+- Decide image-residue policy explicitly: either the suite `docker rmi` its own pulled refs in POST-CLEANUP (guarded by "owned" markers) or document that cached images are accepted residue; make the choice visible in the runner.
+- Prefer pulling the versioned tag (`1.0.3`) in tests to avoid `latest` re-resolution drift between runs.
+- Consider a `--pull` reuse check: skip re-pull when the exact digest is already local (digest-pinned test ref).
 
 **Warning signs:**
-rclone exits with "connection timed out" before any data arrives; user sees "environment is active — deactivate it first" when piping.
+Suite failing offline; rate-limit errors mid-run; POST-CLEANUP complaining or silently leaving 1.5 GB of images; test runtime dominated by pulls.
 
 **Phase to address:**
-Phase implementing IMP-03 (export to stdout). UX messaging, not a code bug.
+Phase 13 (custom UAT scenario + runner policy).
 
 ---
 
-### Pitfall 10: rclone `rcat` writes a `.partial` file then renames — interrupted writes leave residue
+### Pitfall 7: Bootstrap cert generation timing vs the 30s WaitForCertFiles window
 
 **What goes wrong:**
-`rclone rcat` writes to `<target>.partial` then renames to `<target>` on success. If the pipe is broken (export fails mid-stream), the `.partial` file remains on the remote. The user thinks the file exists but it's actually a partial archive. rclone does not clean up `.partial` on failure by default.
+The bootstrap container runs the custom entrypoint's no-args branch: `dockerd-entrypoint.sh &` (background) generates certs, then `wait_docker` polls the unix socket, then (full image) `start_pm2` runs `pm2 install pm2-logrotate` (npm network activity), then `sleep infinity`. The plugin's `WaitForCertFiles` allows 30s. Certificates appear quickly (verified path: official entrypoint cert-gen runs before dockerd starts), but any first-boot slowness on the host-20 kernel (iptables/overlay init) can push past 30s → create fails and rolls back.
 
 **Why it happens:**
-This is rclone's design for atomic writes on remotes. It's correct behavior but the user may not expect a stale `.partial` file.
+Cert generation is entrypoint-owned, not dockerd-owned, and the custom entrypoint layers pm2 startup after socket-ready in the same bootstrap. The plugin's timeout predates custom images.
 
 **How to avoid:**
-- In the UAT: always clean up both `<target>` and `<target>.partial` in the test cleanup.
-- Document: "if export is interrupted, rclone may leave a `.partial` file on the remote; clean it up manually."
-- In the export command: if the pipe write fails, exit non-zero so the shell (with `set -o pipefail`) propagates the error.
+- Verify empirically on the actual host-20 dev machine (the UAT host) that both images produce certs well inside 30s; if margins are thin, bump the bootstrap timeout for the custom path or keep 30s and accept rollback (existing, loud, ownership-safe).
+- Do not wait for the bootstrap container to *exit* — it never self-exits (`sleep infinity`, same as stock). Force-remove on certs-found is the design; keep it.
+- The pm2 `npm install` in the bootstrap is noise, not a blocker (`|| true` everywhere, stderr suppressed, container force-removed after certs) — do not add waits for it.
 
 **Warning signs:**
-`.partial` files accumulating on the remote; rclone succeeds but the expected file doesn't exist (only `.partial` does).
+Intermittent "TLS cert files not generated within 30s" on custom creates; slow first boot on older kernels.
 
 **Phase to address:**
-Phase implementing IMP-04 (rclone UAT). Test cleanup must handle `.partial` files.
+Phase 12 (timing verification) + Phase 13 (UAT asserts bootstrap timing).
 
 ---
 
-### Pitfall 11: Export --stdout must not write progress/status messages to stdout
+### Pitfall 8: Security/trust boundary — third-party images run privileged with host network
 
 **What goes wrong:**
-The current export writes `fmt.Fprintf(opts.Stderr, "environment '%s' exported to %s\n", name, final)` to stderr — correct. But any accidental `fmt.Println` or log message to stdout pollutes the archive data. When piping to rclone, a stray newline or debug message becomes part of the zstd stream → corrupt archive.
+Curated images run `--privileged` with host networking (required for dind). The curated list is a trust claim about a third-party GHCR org (`manprint`), and with `latest` refs the content at pull time is not the content that was vetted. The entrypoint controls the daemon's listen addresses: current entrypoints correctly preserve the explicit `127.0.0.1:<port>` args (verified), but the post-boot verify only proves 127.0.0.1 reachable — it never checks that dockerd did **not** also bind 0.0.0.0 (SEC-02's core guarantee). A future image update could silently expose a TLS-secured but host-network dockerd on all interfaces.
 
 **Why it happens:**
-Go's `fmt.Println` defaults to stdout. If any new code in the export path writes to stdout (debug logging, progress indicator), it breaks the pipe. The archive helper (`archive_helper.go`) separates stdout (archive data) and stderr (diagnostics) via `stdcopy.StdCopy` — but the new export-to-stdout path may not use the helper at all.
+The existing SEC-02 guarantees rest on the *official* entrypoint + explicit CMD. Custom entrypoints are outside that trust model; nothing re-asserts the listener set after boot.
 
 **How to avoid:**
-- All diagnostic output in the export path must go to `opts.Stderr`, never `os.Stdout`.
-- Grep the export code path for any `fmt.Print` or `log.Print` that targets stdout.
-- In the UAT: pipe export to `xxd | head` and verify no non-archive bytes appear.
+- Vetting must include entrypoint source review (this research did it for both images — record it as the acceptance evidence).
+- Consider a post-boot listener assertion in the custom path (e.g. `ss -tlnp`/`/proc/net/tcp` exec in the env container) that the daemon listens on exactly the allocated loopback port + unix socket; fail loudly otherwise. At minimum document the accepted risk for curated images.
+- Digest-pin (P2) so "vetted" refers to a fixed artifact.
 
 **Warning signs:**
-Archive import fails with `zstd: invalid input` after export to stdout; `tar --list` shows unexpected entries; extra text before the archive data in the pipe.
+Dockerfile/entrypoint changes upstream; `docker inspect` of a custom env showing extra listen hosts; curated list growing faster than vetting capacity.
 
 **Phase to address:**
-Phase implementing IMP-03 (export to stdout). Code review concern.
+Phase 12 (post-boot verification decision) + Phase 11 (vetting/digest-pin policy).
 
 ---
 
-### Pitfall 12: Concurrent import from stdin with --name can race on lock acquisition
+### Pitfall 9: pm2 management never runs in the env container — don't promise it
 
 **What goes wrong:**
-Two terminals run `rclone cat remote:file | docker dcontext import --name myenv` simultaneously. Both spool the same archive (or different archives with the same name). Both acquire the mutation lock for `myenv`. The second one blocks on the lock, but the first succeeds. The second then overwrites the first's result (or fails with "already exists" if `--force` is not set). If both use `--force`, the second import destroys the first.
+The full image's pm2 ecosystem (logrotate, resurrect) only starts in the entrypoint's **no-args/interactive branch**. The env container dispatches via `exec sudo -n -- dockerd-entrypoint.sh dockerd <args>` — `exec` replaces the entrypoint, so `start_pm2` never runs there. The env daemon is managed directly by dockerd (PID1 chain: entrypoint→sudo→dockerd-entrypoint→dockerd, exec'd), which is what makes `docker stop` graceful shutdown work. Any design or doc that assumes pm2 supervises the env daemon is wrong.
 
 **Why it happens:**
-The mutation lock prevents concurrent mutations on the same environment, but the spool phase (which can take minutes for large archives) happens *before* lock acquisition. Two imports can both complete spooling and then race on the lock.
+The image is built for interactive/full-stack use; dcontext's explicit-CMD dispatch intentionally bypasses the interactive branch. Easy to misread the entrypoint and assume pm2-managed restart.
 
 **How to avoid:**
-- This is actually handled correctly by the existing design: spool → acquire lock → revalidate → import. The second import will block on the lock, then fail with "already exists" (if `--force` is not used) or succeed with `--force` (replacing the first).
-- The real concern: the spool temp files consume disk space. Two concurrent imports of 10GB archives = 20GB temp usage. Document this.
-- No code change needed — the lock semantics are correct. Just document the concurrency behavior.
+- State in docs/help: custom envs run dockerd directly; pm2 features apply only to interactive shells (`docker exec`/`docker attach` into the container), not to daemon supervision.
+- Rely on docker's own stop/start for daemon lifecycle (existing behavior); do not add pm2-aware teardown.
+- UAT: `docker stop` the custom env container and assert clean exit (dockerd receives SIGTERM through the exec chain).
 
 **Warning signs:**
-Disk full during concurrent imports; one import succeeds but the other "disappears" (was overwritten).
+Docs promising pm2-supervised daemons; attempts to read pm2 status for the env daemon; extra teardown logic for pm2 processes.
 
 **Phase to address:**
-Documentation during IMP-02/IMP-03 phases.
+Phase 11 (docs/help wording) + Phase 13 (stop-lifecycle UAT).
+
+---
+
+### Pitfall 10: The two curated images diverge — two different entrypoint scripts
+
+**What goes wrong:**
+`dind-official-full` uses `/usr/local/bin/dev-entrypoint.sh` (with pm2) and `dind-official-full-minimal` uses `/usr/local/bin/dev-entrypoint-minimal.sh` (no pm2) — verified from both image configs. Fixes or behavioral findings about one do not propagate to the other. Testing only the full variant misses the minimal variant's dispatch differences.
+
+**Why it happens:**
+"Minimal" was implemented as a separate entrypoint script, not a trimmed copy of the same script.
+
+**How to avoid:**
+- The custom UAT must exercise **both** names (create, TLS-reach, stop) — cheap after the first pull each.
+- Curated-list docs note the divergence (pm2 presence is the headline difference).
+- Any vetting/review checklist item applies per-image, not per-list.
+
+**Warning signs:**
+A bug fixed in one image's entrypoint reappearing in the other; UAT covering only one variant.
+
+**Phase to address:**
+Phase 13 (two-variant UAT).
+
+---
+
+### Pitfall 11: `cleanup_stale_runtime_state` on container restart — stale-pidfile kill
+
+**What goes wrong:**
+Both entrypoints run `cleanup_stale_runtime_state` on every start. For `docker start` of an existing custom env (stop→start lifecycle), the stale `/var/run/docker.pid` from the previous run may reference a pid that is now **reused by an unrelated process** in the restarted container's namespace; `kill -0` succeeds and the entrypoint sends SIGTERM/SIGKILL to an innocent process. Low probability, entrypoint-owned, but the plugin enables the restart path.
+
+**Why it happens:**
+Container restart reuses the PID namespace with new pids; stale pidfiles are the image's own mitigation, imperfect by construction.
+
+**How to avoid:**
+- Accept as upstream risk (document in research/known-issues) OR mitigate at plugin level by removing `/var/run/docker.pid` (and `/var/run/docker.sock`) from the env container before `docker start` — intrusive; decide explicitly.
+- UAT: stop→start a custom env and assert daemon still healthy (catches the obvious regression, not the rare pid-reuse).
+
+**Warning signs:**
+Random processes dying inside a restarted custom env; daemon failing to bind after restart.
+
+**Phase to address:**
+Phase 13 (stop→start UAT) + explicit decision in Phase 11.
 
 ---
 
@@ -288,95 +262,96 @@ Documentation during IMP-02/IMP-03 phases.
 
 | Shortcut | Immediate Benefit | Long-term Cost | When Acceptable |
 |----------|-------------------|----------------|-----------------|
-| Skip Inspect pass for stdin imports (single-pass extract) | Lower latency, less disk usage | Corrupt archives commit partial data; no validation before extraction | Never — validation is the safety net |
-| Write export directly to stdout without temp file (no validation) | Lower latency, less disk usage | Partial/truncated archives sent to remote; no integrity check before pipe | Never for v1.1 — temp file is the safe default |
-| Use `os.Stdout` directly in `archive.Pack` for export | Simpler code path | No validation; stdout pollution risk; no retry on failure | Only if temp-file path also exists and is the default |
-| Store rclone config in the container's filesystem | No bind mount complexity | Lost on container removal; can't inspect after test | Only for `--rm` containers with inline config |
-| Allow `--name` + `--force` combination without validation | Fewer flags to manage | User accidentally replaces wrong env; no confirmation | Allow it but show the target env name prominently |
+| Keep `latest` in the curated map, digest captured after pull | Simple map; no version churn | "Tested" claim unverifiable; env.json digests drift; P1 import substitution silently uses drifting versions | Never for a "curated TESTED" list — pin versioned tags or digest |
+| Record only `Version` for custom envs (no image ref) | No Env schema change | Import substitutes stock image; list can't show which custom image | Never — P1 is a data-fidelity break |
+| Reuse t-09 assertions for the custom UAT | Zero new test code | Fails immediately on version pairing (29.7.2 ≠ 20); misleading failure | Never — needs its own assertions |
+| Validate `--custom-image` inside resolve | One code path | Errors after locks/port/pull; violates D-31 | Never |
+| Skip minimal-variant testing | Faster suite | Divergent entrypoint bugs surface in the field | Never |
+| `docker rmi` pulled images in POST-CLEANUP unguarded | "Cleaner" host | Deletes images other envs may use | Only with ownership markers; else document acceptance |
 
 ## Integration Gotchas
 
 | Integration | Common Mistake | Correct Approach |
 |-------------|----------------|------------------|
-| stdin (pipe from rclone cat) | Treating stdin as seekable; calling `os.Stat` on `/dev/stdin` | New `SpoolImportReader` path; no `SourcePathChanged` check; spool completely before validation |
-| stdout (pipe to rclone rcat) | Ignoring `enc.Close()` error; writing debug messages to stdout | Check Close error; all output to stderr; temp-file-first approach |
-| `--name` flag | Not patching env.json after extraction; not renaming the extracted root dir | Patch env.json `name` field + rename extraction dir + update inspection RootName before lock |
-| rclone `rcat` | Not cleaning up `.partial` files; not handling rclone exit codes | UAT cleanup handles `.partial`; export exits non-zero on pipe failure |
-| rclone `cat` | Pipe timeout; rclone exits before export starts; partial data transfer | Document timeout behavior; rclone `--contimeout`; UAT tests with realistic timeouts |
-| Docker context creation with renamed env | Using old env.json's `previousContext` without resetting | Reset `previousContext` to `"default"` after `--name` patch |
-| zstd encoder on stdout | Double-close panic; Close error swallowed by defer | Named return capture Close error; never double-close; defer Close immediately after creation |
+| Custom entrypoint + bootstrap (no Cmd) | Waiting for container exit / expecting official entrypoint | Entrypoint runs dockerd-entrypoint in background → certs → `sleep infinity`; force-remove on certs-found (30s) |
+| Custom entrypoint + env Cmd dispatch | Assuming args dropped or pm2 manages daemon | Verified: `exec sudo -n -- dockerd-entrypoint.sh dockerd <args>` preserves explicit 127.0.0.1:<port> args; assert reachability only on that port |
+| Cert regeneration in env container | Fearing CA rotation breaks the pinned context | Verified idempotent: `[ -s ]` guards preserve CA/keys across both entrypoint passes; context CA stays valid |
+| UID-1000 / non-root USER | Fearing certs unreadable by host user | Non-issue: certs written as root via sudo; client key chmod 0644; `fix_runtime` chmod `a+rX /certs` — do not add chown hacks |
+| Import of custom envs | Assuming Version chain rebuild is faithful | It is a stock-image substitution — P1; decide schema/ref recording |
+| ghcr.io pulls in UAT | Assuming suite works offline / images cached | Pre-flight registry check + one pull per variant + explicit residue policy |
 
 ## Performance Traps
 
 | Trap | Symptoms | Prevention | When It Breaks |
 |------|----------|------------|----------------|
-| Spooling entire stdin to disk before validation | Import latency = 2× archive size (write + read); disk usage = archive size | Accept for safety; document; consider streaming in future | Archives > available disk space |
-| Export to stdout with temp file doubles disk usage | Export uses 2× archive size (temp + final) | For stdout: the temp IS the final; stream from temp to stdout, then delete temp | Archives > available disk space |
-| rclone container startup overhead in UAT | Each test adds 5-10s for container pull + start | Share rclone container across tests; use `--rm` with persistent volume for config | Many tests × cold cache |
-| No progress feedback on large stdin imports | User thinks import hung | Print bytes-read counter to stderr periodically | Archives > 1GB |
+| Image pull dominates suite runtime | Custom UAT takes minutes; repeated runs re-resolve `latest` | Pull versioned tag; reuse local image when digest matches | Every run on cold cache; slow networks |
+| First-boot dockerd 29.7.2 on host-20 kernel | Bootstrap certs near 30s; WaitReady near 60s | Verify margins on real host; bump timeout for custom path if needed | Old kernels, slow disks, cold caches |
+| pm2-logrotate npm install in bootstrap | Bootstrap container busy with network while plugin waits on certs | None needed — certs appear first; force-remove wins | Never (blocked by certs-found design) |
+| Host daemon image cache growth | Repeated custom creates accumulate digests | Digest-pinned refs share blobs; doc residue policy | Many distinct `latest` generations pulled |
 
 ## Security Mistakes
 
 | Mistake | Risk | Prevention |
 |---------|------|------------|
-| Accepting stdin import without validation | Corrupt/malicious archive extracts directly into env dir | Two-pass model: spool → Inspect → Extract; never skip validation |
-| Export to stdout without verifying archive integrity | Truncated archive sent to remote; restored env is corrupt | Temp-file-first: validate archive before sending to pipe |
-| rclone container with elevated privileges in UAT | rclone container with host network + privileged = host compromise | Use `--network host` only if necessary; otherwise use bridge + port mapping; `--rm` always |
-| `--name` flag allowing path traversal characters | `--name "../../etc"` could create env outside the environments dir | `create.ValidateName` already rejects `..`, `/`, etc. — verify it's called for `--name` value |
+| Unvetted/undigested third-party images in curated list | Privileged + host-network container runs unknown content | Entrypoint source review (done for both); digest/versioned-tag pinning (P2) |
+| Trusting post-boot verify to prove SEC-02 listener set | Entrypoint could add 0.0.0.0 binds; verify only proves 127.0.0.1 works | Optional listener assertion on exactly `<port>` + unix socket; document residual risk |
+| `latest` tag drift between vetting and pull | Pulled artifact ≠ vetted artifact | Pin digest or versioned tag in the map (P2) |
+| Help triggering registry contact | Info disclosure / network dependency in a no-daemon path | Static help text; extend HLP-06 matrix test (P5) |
 
 ## UX Pitfalls
 
 | Pitfall | User Impact | Better Approach |
 |---------|-------------|-----------------|
-| Import from stdin with no progress indication | User can't tell if import is progressing or stuck | Print bytes-read to stderr every N MB |
-| Export to stdout with no size indication | rclone user can't verify completeness | Print total bytes to stderr after export |
-| `--name` flag silent about what was renamed | User doesn't realize env was renamed from original | Print "imported as 'newname' (original name: 'oldname')" to stderr |
-| rclone UAT failures with unclear error messages | Developer can't tell if rclone failed or dcontext failed | Capture rclone stderr separately; include in test failure output |
+| Pairing warning on every custom create | Users think create is broken | Warning names the custom image: expected for curated images, not a bug (P3) |
+| Unknown `--custom-image` value | Confusing error or silent wrong image | Hard error listing valid names before any work (P4) |
+| Curated list claim "tested" vs moving `latest` | User gets untested content silently | Digest mismatch warning on pull (P2) |
+| Export/import custom env → stock image | Silent behavior change after restore | Record ref; import faithfully or reject explicitly (P1) |
 
 ## "Looks Done But Isn't" Checklist
 
-- [ ] **stdin import:** Spools to temp file, validates archive, patches env.json with --name, creates context with new name, cleans up spool on success and failure
-- [ ] **stdout export:** Validates archive in temp file, streams to stdout without stdout pollution, checks enc.Close() error, prints bytes to stderr, exits non-zero on pipe failure
-- [ ] **--name flag:** Patches env.json name, renames extraction root dir, resets previousContext, validates new name with ValidateName, works with --force
-- [ ] **rclone UAT:** Container auto-removed on exit, temp remote data cleaned up, no orphaned containers, handles .partial files, tests both success and failure paths
-- [ ] **Error propagation:** All write errors to stdout detected; broken pipe produces clear error message; zstd Close error captured; archive corruption detected before commit
+- [ ] **Curated map:** each name resolves to an internal ref; unknown name hard-errors before any `Host` call — verify with panic-on-call fake
+- [ ] **Digest:** captured **after** pull from the local image (`RepoDigests`), `sha256:` prefix, consistent semantics documented — verify two identical creates record identical digest
+- [ ] **env.json:** records enough to re-import faithfully (image ref) or the import substitution is an explicit, documented decision — verify export→import roundtrip of a custom env
+- [ ] **Help:** `create --help` shows flag + both names, no daemon contact, byte-stable — verify via isolated-HOME/no-daemon matrix
+- [ ] **UAT:** custom scenario asserts warning-present + recorded `29.7.2` + vfs tolerance — NOT copied from t-09; covers **both** variants; stop→start lifecycle
+- [ ] **Clean host:** pulled images either rmi'd with ownership markers or accepted as documented residue — verify POST-CLEANUP evidence
+- [ ] **Bootstrap margin:** both images generate certs well inside 30s on the real host-20 machine — verify in UAT (implicitly: create succeeds)
 
 ## Recovery Strategies
 
 | Pitfall | Recovery Cost | Recovery Steps |
 |---------|---------------|----------------|
-| stdin import fails after partial extraction | MEDIUM | Stage dir is cleaned by defer; env dir not touched until atomic swap; re-import from source |
-| stdout export produces truncated archive | LOW | Re-export; verify with `zstd -t`; rclone's `.partial` cleanup |
-| --name import creates wrong context | LOW | `docker context rm dcontext-wrongname`; re-import with correct name |
-| rclone container orphaned | LOW | `docker rm -f rclone-*`; clean temp remote data |
-| Encoder double-close panic | LOW | Fix code; re-run; no data loss (panic before any pipe writes) |
+| P1 import substitution | MEDIUM (recreate env) | Re-import, then `remove` + `create --custom-image` the same name; data dir preserved |
+| P2 wrong/moved digest | LOW | Remove + recreate; warning already on stderr |
+| P3 pairing noise | LOW | None needed (by design); re-read warning text |
+| P7 bootstrap timeout | MEDIUM (rollback already safe) | Env left `creating`; `remove` it; retry (cold-cache first boot) |
+| P6 offline suite | LOW | Pre-flight abort message; run with network |
 
 ## Pitfall-to-Phase Mapping
 
 | Pitfall | Prevention Phase | Verification |
 |---------|------------------|--------------|
-| P1 stdin breaks SpoolImport | IMP-02: stdin import | UAT: `rclone cat file \| dcontext import` succeeds; no "regular file" error |
-| P2 stdout loses atomic commit | IMP-03: stdout export | UAT: export to stdout → `zstd -t` passes; interrupted export → clear error |
-| P3 --name triple mismatch | IMP-01: --name flag | UAT: import with --name → env.json name matches dir; context created correctly |
-| P4 broken pipe from rclone | IMP-03: stdout export | UAT: kill rclone mid-export → export exits non-zero; no corrupt archive on remote |
-| P5 zstd close semantics | IMP-02 + IMP-03 | Unit test: encoder Close error captured; decoder fully consumed before Close |
-| P6 rclone UAT leaked containers | IMP-04: rclone UAT | `docker ps -a` clean after test run; no temp data in /tmp |
-| P7 skipping validation for stdin | IMP-02: stdin import | Code review: Inspect pass always runs before Extract |
-| P8 context with --name | IMP-01: --name flag | UAT: import --name → `docker context inspect` shows correct endpoint |
-| P9 export stop-then-pipe delay | IMP-03: stdout export | UX test: stderr shows "stopping" message before data flows |
-| P10 rclone .partial residue | IMP-04: rclone UAT | UAT cleanup: no `.partial` files after test completion |
-| P11 stdout pollution | IMP-03: stdout export | UAT: export to stdout → `xxd \| head` shows only archive bytes |
-| P12 concurrent stdin import race | IMP-02 + IMP-01 | Lock semantics correct; document disk usage for concurrent spools |
+| P1 import substitution (schema/ref) | Phase 11 (decision) + 12 (Env field/import) | Export→import roundtrip UAT asserts image identity |
+| P2 digest capture TOCTOU + pinning | Phase 11 (pin policy) + 12 (post-pull capture) | Two identical creates → identical digest; unit test capture point |
+| P3 pairing warning semantics | Phase 12 (verify text) + 13 (UAT) | Custom UAT asserts warning + recorded 29.7.2 |
+| P4 unknown-name validation | Phase 11 | Unit: invalid names error with zero Host calls |
+| P5 help no-daemon + listing | Phase 11 + 13 (matrix) | Help matrix UAT under no-daemon/isolated HOME |
+| P6 e2e registry/clean-host | Phase 13 | Runner PRE-FLIGHT + POST-CLEANUP evidence; runtime budget |
+| P7 bootstrap 30s timing | Phase 12 (measure) + 13 (UAT) | Custom UAT create succeeds on host-20 machine |
+| P8 security/trust + listener | Phase 11 (vetting/pin) + 12 (listener decision) | Vetting record in research; optional listener assertion |
+| P9 pm2 not in env container | Phase 11 (docs) + 13 (stop UAT) | Stop→start UAT asserts clean shutdown |
+| P10 two-script divergence | Phase 13 | UAT exercises both variants |
+| P11 stale-pidfile restart kill | Phase 11 (decision) + 13 (UAT) | Stop→start health assert |
 
 ## Sources
 
-- Go `io` package: `io.Copy` returns error from underlying reader/writer; SIGPIPE handling (golang.org/wiki/_SIGNAL)
-- `github.com/klauspost/compress/zstd`: encoder Close semantics (pkg.go.dev/github.com/klauspost/compress/zstd#Writer.Close)
-- rclone `rcat` behavior: rclone docs "rcat" command (rclone.org/commands/rclone_rcat/)
-- rclone `cat` behavior: rclone docs "cat" command (rclone.org/commands/rclone_cat/)
-- Docker CLI plugin stdout contract: docker/cli plugin API v2 — plugin output must not pollute stdout (github.com/docker/cli#1534)
-- Existing codebase: export.go, import.go, archive.go, archive_helper.go — analysis of current export/import pipeline
+- Live registry inspection (2026-08-17): GHCR tag lists, image config blobs, entrypoint layers for `manprint/dind-official-full` and `manprint/dind-official-full-minimal` (HIGH)
+- docker-library/docker `master/29/dind/dockerd-entrypoint.sh` (cert idempotency, client-key 0644) (HIGH)
+- Docker Hub API: `docker:29.7.2-dind` exists (HIGH)
+- Source: `internal/create/create.go`, `internal/create/tag.go`, `internal/dockerops/dind.go`, `internal/dockerops/distribution.go`, `internal/lifecycle/import.go:638`, `internal/registry/env.go:30` (HIGH)
+- `scripts/uat/t-09-create-basic.sh:42` (pairing assertion), `.planning/milestones/v1.2-REQUIREMENTS.md` HLP-06/07 (HIGH)
+- v1.0 research pitfalls (ownership, vfs-warn-only, teardown-by-ID, cert-file waits) referenced as inherited constraints (HIGH)
 
 ---
-*Pitfalls research for: dcontext v1.1 — stdin/stdout streaming + --name + rclone UAT*
-*Researched: 2026-08-14*
+*Pitfalls research for: v1.3 custom-image — dcontext create*
+*Researched: 2026-08-17*
