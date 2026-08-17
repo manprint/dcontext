@@ -245,6 +245,36 @@ func TestRemoveBusyLockSubprocessHelper(t *testing.T) {
 	}
 }
 
+func TestCreateValidatesCustomImageBeforeHostConstruction(t *testing.T) {
+	// CIM-10/D-56/D-57: --custom-image is validated (cheap, no daemon) BEFORE
+	// ValidateName, locks, and host construction — an unknown name must fail
+	// with the choices-listing error and never build the pinned host.
+	clearMutationEnv(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	called := false
+	original := newPinnedHost
+	newPinnedHost = func() (*dockerops.Host, error) {
+		called = true
+		return nil, errors.New("host must not be constructed")
+	}
+	defer func() { newPinnedHost = original }()
+
+	cmd := newCreateCommand()
+	cmd.SetArgs([]string{"--custom-image", "bogus", "demo"})
+	err := cmd.ExecuteContext(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "invalid custom image") {
+		t.Fatalf("validation error = %v, want 'invalid custom image'", err)
+	}
+	if called {
+		t.Fatal("custom-image validation must precede host construction (D-56)")
+	}
+	if _, err := os.Stat(filepath.Join(home, ".dcontext", "environments")); !os.IsNotExist(err) {
+		t.Fatalf("validation created environments root: %v", err)
+	}
+}
+
 func clearMutationEnv(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"} {

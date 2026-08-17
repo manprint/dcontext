@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"dcontext/internal/create"
 )
 
 func TestHelpMatrixIsDeclarativeAndComplete(t *testing.T) {
@@ -51,6 +53,30 @@ func TestHelperIsHiddenFromNormalCommands(t *testing.T) {
 	for _, cmd := range root.Commands() {
 		if cmd.Name() == "archive-helper" || strings.Contains(cmd.Use, "archive-helper") {
 			t.Fatal("archive helper exposed in command tree")
+		}
+	}
+}
+
+func TestCreateHelpListsCustomImageFlagAndNames(t *testing.T) {
+	// CIM-09/D-58: help shows --custom-image and every curated name from the
+	// SAME map (create.CustomImageNames) — help can never drift from validation
+	// (CIM-02 single source of truth). Side-effect-free (HLP-06): no daemon,
+	// no locks, no mutation — the TestHelpDoesNotInitializeLogger pattern above
+	// guards that independently.
+	root := newRootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	root.SetArgs([]string{"create", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "--custom-image") {
+		t.Fatalf("help must show the --custom-image flag (CIM-09): %s", out.String())
+	}
+	for _, name := range create.CustomImageNames() {
+		if !strings.Contains(out.String(), name) {
+			t.Errorf("help must list curated name %q (CIM-09): %s", name, out.String())
 		}
 	}
 }
