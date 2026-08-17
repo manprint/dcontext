@@ -1,5 +1,28 @@
 # Milestones
 
+## v1.3 v1.3 (Shipped: 2026-08-18)
+
+**Phases completed:** 0 phases, 0 plans, 0 tasks
+
+**Key accomplishments:**
+
+- (none recorded)
+
+---
+
+## v1.3 v1.3 (Shipped: 2026-08-18)
+
+**Phases completed:** 3 phases, 5 plans, 10 tasks
+
+**Key accomplishments:**
+
+- Curated image map + exact case-sensitive validation contract in `internal/create` (accessor-only, single source of truth), pinned by 8 unit tests including distribution/reference ref grammar, with go.mod direct promotion of v0.6.0 and locked digest-pin/import-substitution policy records for Phase 12
+- Custom-image create path wired through create.Run: exclusive branch resolves the curated ref with zero daemon contact, captures the post-pull RepoDigests digest with fail-closed rollback, records Env.Image + actual daemon version, and keeps the default path byte-identical (D-50)
+- Reachability-aware UAT harness: run.sh PRE-FLIGHT ghcr probe with skip recording (D-60/CIM-19), t-31 create-with-both-curated-names certification, and t-33 identity+digest roundtrip (CIM-18) — no product code changed, `go test ./...` stays green
+- t-32 no-daemon help-matrix UAT certifying the custom-image help/validation surface (HLP-06), plus a full D-61 docs sweep matching every user-facing and testing doc to the shipped custom-image behavior — final stale `:latest` shipped-surface ref removed from PROJECT.md
+
+---
+
 ## v1.2 v1.2 (Shipped: 2026-08-15)
 
 **Phases completed:** 3 phases, 3 plans, 0 tasks
