@@ -7,8 +7,8 @@
 ## Curated Image Map and Selection
 
 - [ ] **CIM-01** `create` accepts `--custom-image <name>`; a valid name selects the curated custom image (full ref used as-is); an absent flag keeps the existing host-version-paired dind behavior unchanged.
-- [ ] **CIM-02** The curated name→ref map is a code constant in a pure package (`internal/create/custom.go`); it is the single source of truth for help, validation, and resolution; names are sorted and the list is non-empty (test-guarded).
-- [ ] **CIM-03** Unknown `--custom-image` names fail hard before any mutation with a non-zero exit and a stderr message listing the valid choices; matching is exact and case-sensitive (no fuzzy/partial/implicit-latest fallback).
+- [x] **CIM-02** The curated name→ref map is a code constant in a pure package (`internal/create/custom.go`); it is the single source of truth for help, validation, and resolution; names are sorted and the list is non-empty (test-guarded).
+- [x] **CIM-03** Unknown `--custom-image` names fail hard before any mutation with a non-zero exit and a stderr message listing the valid choices; matching is exact and case-sensitive (no fuzzy/partial/implicit-latest fallback).
 - [ ] **CIM-04** The custom path uses the full internal ref as-is and skips the host-version tag chain; `ServerVersion` remains a best-effort read only for the mismatch warning.
 
 ## Digest, Version, and Provenance
@@ -16,7 +16,7 @@
 - [ ] **CIM-05** The image digest is captured after the pull from the local image (`RepoDigests`) and persisted in env.json `digest`; a pull producing no digest fails closed with rollback.
 - [ ] **CIM-06** env.json records the actual env daemon version on both paths; on the custom path this is the custom image's real version, not a host-paired tag.
 - [ ] **CIM-07** The stderr version-mismatch warning is preserved and non-blocking; it fails safe (omit warning and proceed) when the host version cannot be read on the custom path.
-- [ ] **CIM-08** The digest-pin policy prefers versioned tags or digest-pinned refs over bare `:latest` in the curated map, and the chosen policy is documented.
+- [x] **CIM-08** The digest-pin policy prefers versioned tags or digest-pinned refs over bare `:latest` in the curated map, and the chosen policy is documented.
 - [ ] **CIM-11** env.json gains an additive, omitempty `Image` field recording the curated image identity for provenance; no schema migration is required.
 - [ ] **CIM-12** Import of a custom environment rebuilds by its recorded image ref (no stock `docker:<Version>-dind` substitution), preserving image identity.
 - [ ] **CIM-13** Export→import roundtrip of a custom environment preserves image identity and digest.
@@ -30,11 +30,11 @@
 
 - [ ] **CIM-14** Default behavior is unchanged when the flag is absent; existing create pipeline and tests keep passing.
 - [ ] **CIM-15** The full create safety pipeline is preserved for custom images: TLS bootstrap, port allocation, locking, write-ahead rollback, and stderr-only diagnostics.
-- [ ] **CIM-16** The import-substitution policy is decided and documented (additive `Image` field + import by recorded ref recommended); the custom path stays decoupled from the host-version chain.
+- [x] **CIM-16** The import-substitution policy is decided and documented (additive `Image` field + import by recorded ref recommended); the custom path stays decoupled from the host-version chain.
 
 ## Verification and Documentation
 
-- [ ] **CIM-17** Unit tests cover the curated map, exact-match validation, the resolution branch, post-pull digest capture, env Image field, and unchanged default path.
+- [x] **CIM-17** Unit tests cover the curated map, exact-match validation, the resolution branch, post-pull digest capture, env Image field, and unchanged default path.
 - [ ] **CIM-18** Automated UAT adds a dedicated custom-image scenario: create with both curated names, env running, env.json digest (`sha256:` prefix) and version, warning-present on stderr, unknown-name error, and stop→start lifecycle.
 - [ ] **CIM-19** The suite stays clean-host compliant: PRE-FLIGHT ghcr reachability check (never silently skipped), one pull per variant, and a documented owned-marker residue policy in POST-CLEANUP.
 - [ ] **CIM-20** User-facing and testing documentation match the implemented flag, map, digest, warning, and import behavior.
@@ -61,13 +61,13 @@
 | Requirement | Phase | Verification | Status |
 |---|---|---|---|
 | CIM-01 | Phase 12 | TBD | Pending |
-| CIM-02 | Phase 11 | TBD | Pending |
-| CIM-03 | Phase 11 | TBD | Pending |
+| CIM-02 | Phase 11 | TBD | Complete |
+| CIM-03 | Phase 11 | TBD | Complete |
 | CIM-04 | Phase 12 | TBD | Pending |
 | CIM-05 | Phase 12 | TBD | Pending |
 | CIM-06 | Phase 12 | TBD | Pending |
 | CIM-07 | Phase 12 | TBD | Pending |
-| CIM-08 | Phase 11 | TBD | Pending |
+| CIM-08 | Phase 11 | TBD | Complete |
 | CIM-09 | Phase 12 | TBD | Pending |
 | CIM-10 | Phase 12 | TBD | Pending |
 | CIM-11 | Phase 12 | TBD | Pending |
@@ -75,8 +75,8 @@
 | CIM-13 | Phase 12 | TBD | Pending |
 | CIM-14 | Phase 12 | TBD | Pending |
 | CIM-15 | Phase 12 | TBD | Pending |
-| CIM-16 | Phase 11 | TBD | Pending |
-| CIM-17 | Phase 11 | TBD | Pending |
+| CIM-16 | Phase 11 | TBD | Complete |
+| CIM-17 | Phase 11 | TBD | Complete |
 | CIM-18 | Phase 13 | TBD | Pending |
 | CIM-19 | Phase 13 | TBD | Pending |
 | CIM-20 | Phase 13 | TBD | Pending |

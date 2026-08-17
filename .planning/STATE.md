@@ -2,15 +2,15 @@
 gsd_state_version: 1.0
 milestone: v1.3
 milestone_name: custom-image
-status: planning
-last_updated: "2026-08-17T20:15:00.000Z"
+status: executing
+last_updated: "2026-08-17T19:21:00.000Z"
 last_activity: 2026-08-17
 progress:
   total_phases: 3
   completed_phases: 0
   total_plans: 1
-  completed_plans: 0
-  percent: 0
+  completed_plans: 1
+  percent: 100
 ---
 
 Total Phases: 3
@@ -26,10 +26,10 @@ Total Phases: 3
 
 ## Current Position
 
-Phase: Planned (Phase 11 — curated-image-map-resolution-contract)
-Plan: 11-01 (1 plan, 2 tasks, wave 1)
-Status: Planning complete — ready to execute
-Last activity: 2026-08-17 — Phase 11 plan locked (decision coverage D-36..D-48, reqs CIM-02/03/08/16/17)
+Phase: Executing (Phase 11 — curated-image-map-resolution-contract)
+Plan: 11-01 — COMPLETE (2 tasks, 8 tests green, go.mod promoted)
+Status: Plan 11-01 executed — ready for phase verification / next phase
+Last activity: 2026-08-17 — Plan 11-01 executed: curated map + validation contract + ref grammar (CIM-02/03/08/16/17)
 
 ## Milestone Progress
 
@@ -38,7 +38,7 @@ Last activity: 2026-08-17 — Phase 11 plan locked (decision coverage D-36..D-48
 | 8. Logging contract and construction | Complete | 1/1 |
 | 9. Command/orchestration instrumentation | Complete | 1/1 |
 | 10. Helper isolation and help acceptance | Complete | 1/1 |
-| 11. Curated Image Map and Resolution Contract | Planned | 1/0 |
+| 11. Curated Image Map and Resolution Contract | In Progress | 1/1 |
 | 12. Create Pipeline Branch and CLI Surface | Not started | 0/0 |
 | 13. Custom-Image UAT and Quality Gates | Not started | 0/0 |
 
@@ -55,6 +55,7 @@ Last activity: 2026-08-17 — Phase 11 plan locked (decision coverage D-36..D-48
 | Phase 06 P02 | 18 min | 4 tasks | 6 files |
 | Phase 06 P02 | 20min | 4 tasks | 7 files |
 | Phase 07 P01 | 1 session | 3 tasks | 4 files |
+| Phase 11 P01 | 12 min | 2 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -70,6 +71,7 @@ Last activity: 2026-08-17 — Phase 11 plan locked (decision coverage D-36..D-48
 - v1.2 uses invocation-scoped stdlib `log/slog` on stderr; helper mode remains protocol-only.
 - v1.2 help is declarative Cobra metadata and must not contact Docker or mutate state.
 - Roadmap groups contract/configuration, instrumentation/streams, and help/quality gates into Phases 8-10.
+- [Phase 11]: Curated image map locked as unexported accessor-only code constant in internal/create/custom.go (single source of truth); exact case-sensitive validation with choices-listing error (CIM-03); refs pinned 1.0.3 (CIM-08); distribution/reference v0.6.0 promoted to direct require (test-only); digest-pin + import-substitution policy records locked for Phase 12.
 
 ### Todos
 
@@ -94,12 +96,12 @@ Last activity: 2026-08-17 — Phase 11 plan locked (decision coverage D-36..D-48
 
 ## Session Continuity
 
-**Last session:** 2026-08-14T23:36:35.035Z
-**Stopped at:** Created v1.2 roadmap and traceability
+**Last session:** 2026-08-17T19:21:00.000Z
+**Stopped at:** Completed 11-01-PLAN.md (curated map + validation contract + ref grammar)
 **Resume file:** None
 
-**Last action:** Phase 6 canonical verification repaired; full `make test-all` passed
-**Next step:** Milestone audit and archive
+**Last action:** Phase 11 plan 11-01 executed — 2 tasks committed (78fc5a4, c771cac), full suite green
+**Next step:** Phase 11 verification, then plan Phase 12 (create pipeline branch + CLI surface)
 
 ## Operator Next Steps
 

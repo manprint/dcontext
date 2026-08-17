@@ -31,10 +31,11 @@ v1.3 adds `create --custom-image <name>`, selecting from a built-in curated test
   3. The digest-pin policy is decided and documented (prefer versioned tags or digest-pinned refs over bare `:latest`; digest captured post-pull).
   4. The import-substitution policy is decided (additive `Image` field + import by recorded ref is recommended) and unit tests cover the map and validation contract.
 
-**Plans**: 1 plan
+**Plans**: 1/1 plans executed
 
 Plans:
-- [ ] 11-01-PLAN.md — curated map constant + accessor/validation contract + policy records (CIM-02, CIM-03, CIM-08, CIM-16, CIM-17)
+
+- [x] 11-01-PLAN.md — curated map constant + accessor/validation contract + policy records (CIM-02, CIM-03, CIM-08, CIM-16, CIM-17)
 
 ### Phase 12: Create Pipeline Branch and CLI Surface
 
@@ -70,6 +71,6 @@ Plans:
 
 | Phase | Plans Complete | Status | Verification Status | Completed |
 |-------|----------------|--------|---------------------|-----------|
-| 11. Curated Image Map and Resolution Contract | 0/0 | not_started | — | — |
+| 11. Curated Image Map and Resolution Contract | 1/1 | In Progress| — |  |
 | 12. Create Pipeline Branch and CLI Surface | 0/0 | not_started | — | — |
 | 13. Custom-Image UAT and Quality Gates | 0/0 | not_started | — | — |
