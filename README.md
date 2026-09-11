@@ -8,7 +8,7 @@ dcontext gives you complete, isolated Docker environments on a single host. Each
 
 ## Installation
 
-Requires a Go toolchain (module targets Go 1.25.9) and a running Docker daemon that supports CLI plugins.
+Requires a Go toolchain (module targets Go 1.27.1) and a running Docker daemon that supports CLI plugins.
 
 ```bash
 # Build the plugin binary
@@ -86,7 +86,7 @@ docker dcontext export demo
 # -> environment 'demo' exported to ./demo-20260814T120000Z.tar.zst
 ```
 
-Import restores an archive as a new environment (its original name is read from the archive; `--name` overrides it and `-f` replaces an existing environment):
+Import restores an archive as a new environment (its original name is read from the archive; `--name` overrides it and `-f` replaces an existing environment). With `--name`, the override is also the environment whose mutation lock is held for the whole import:
 
 ```bash
 docker dcontext import ./demo-20260814T120000Z.tar.zst
@@ -97,6 +97,7 @@ docker dcontext import --name demo --force ./backup.tar.zst
 ### Behavior notes
 
 - Each environment gets a unique loopback port (allocated and reserved across processes). Activating an environment stops any other environment that claims the same port, and also stops the environment currently selected as the Docker context (a true switch, regardless of port); environments on other ports can run concurrently.
+- `export`, `import`, and `remove` run their privileged filesystem work inside a short-lived helper container built from a pinned image (`alpine:3`), which is pulled automatically if the host has not cached it.
 - Environment state lives in `~/.dcontext/environments/<name>/env.json` (mode 0600, written atomically).
 - Commands that mutate state refuse to run when `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY`, or `DOCKER_CERT_PATH` are set — those variables would override the context selection.
 - Diagnostics go to stderr; stdout stays pure (scriptable output).
@@ -117,7 +118,8 @@ docker dcontext import --name demo --force ./backup.tar.zst
 
 ```bash
 make test          # unit tests
+make test-race     # unit tests under the race detector
 make test-help     # daemon-free command-surface tests (help matrix, hidden helpers, archive-helper protocol)
 make test-e2e      # automated UAT scenarios (scripts/uat/run.sh, includes a build)
-make test-all      # unit + e2e + go vet
+make test-all      # unit + race + e2e + go vet
 ```

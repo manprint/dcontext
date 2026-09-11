@@ -465,3 +465,42 @@ func TestActivateStopConflictFailurePreservesTargetState(t *testing.T) {
 		t.Fatalf("env state changed on failed activate: %+v writes=%d", state.env, len(state.writes))
 	}
 }
+
+// TestActivatePortlessEnvStillSwitchesAwayFromCurrent covers the legacy
+// record: an env.json written before automatic port allocation carries port 0.
+//
+// A zero port is not a port claim, so it must not "collide" with every other
+// port-less environment — but it must not disable the context-switch class
+// either. Skipping the rival scan entirely for a port-less target left the
+// previously-current environment running while its context was taken away,
+// which is exactly the split state activate exists to prevent.
+func TestActivatePortlessEnvStillSwitchesAwayFromCurrent(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	legacy := registry.Env{Name: "legacy", Status: "stopped"} // no Port field
+	other := registry.Env{Name: "other", Status: "running", Port: 24000}
+	alsoPortless := registry.Env{Name: "bystander", Status: "running"} // also port 0
+	writeEnvFile(t, root, "legacy", legacy)
+	writeEnvFile(t, root, "other", other)
+	writeEnvFile(t, root, "bystander", alsoPortless)
+
+	opts, host, ctxOps, _, _, _ := activateOptions(legacy)
+	host.perName = map[string]dockerops.ContainerState{
+		"dcontext-legacy":    {Exists: true, Running: false},
+		"dcontext-other":     {Exists: true, Running: true},
+		"dcontext-bystander": {Exists: true, Running: true},
+	}
+	ctxOps.current = "dcontext-other"
+
+	if err := Activate(context.Background(), root, "legacy", opts); err != nil {
+		t.Fatalf("Activate failed: %v", err)
+	}
+	// The current context is stopped; the other port-less environment is NOT
+	// a rival — port 0 never matches port 0.
+	if got := strings.Join(host.stopCalls, ","); got != "dcontext-other" {
+		t.Fatalf("stop calls = %q, want only dcontext-other", got)
+	}
+	if got := strings.Join(ctxOps.useCalls, ","); got != "dcontext-legacy" {
+		t.Fatalf("use calls = %q, want dcontext-legacy", got)
+	}
+}

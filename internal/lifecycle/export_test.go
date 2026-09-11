@@ -107,7 +107,7 @@ func TestExportRejectsRunningAndCurrentWithoutTemporaryOutput(t *testing.T) {
 			host := &lifecycleHostFake{state: dockerops.ContainerState{Exists: true, Running: test.running}}
 			ctxOps := &lifecycleContextFake{current: test.current}
 			identity := archive.SourceIdentity{Device: 1, Inode: 2, Size: 3, ModTimeUnixNano: 4, EnvJSONSHA256: "hash"}
-			archiveOps := &exportArchiveFake{identities: []archive.SourceIdentity{identity, identity, identity}}
+			archiveOps := &exportArchiveFake{identities: []archive.SourceIdentity{identity, identity}}
 			packer := &exportPackerFake{}
 			output := filepath.Join(t.TempDir(), "output")
 			err := Export(context.Background(), root, "demo", output, exportOptions(host, ctxOps, stateAdapter{}, archiveOps, packer))
@@ -128,7 +128,7 @@ func TestExportChangedSourceImmediatelyBeforePackLeavesNoArchive(t *testing.T) {
 	identity := archive.SourceIdentity{Device: 1, Inode: 2, Size: 3, ModTimeUnixNano: 4, EnvJSONSHA256: "hash"}
 	changed := identity
 	changed.Inode++
-	archiveOps := &exportArchiveFake{identities: []archive.SourceIdentity{identity, identity, changed}}
+	archiveOps := &exportArchiveFake{identities: []archive.SourceIdentity{identity, changed}}
 	packer := &exportPackerFake{}
 	host := &lifecycleHostFake{state: dockerops.ContainerState{Exists: true, Running: false}}
 	ctxOps := &lifecycleContextFake{current: "default"}
@@ -154,7 +154,7 @@ func TestExportToStdoutUsesConfiguredWritersAndNoFile(t *testing.T) {
 	root := t.TempDir()
 	exportEnv(t, root, "demo", registry.Env{SchemaVersion: registry.EnvSchemaVersion, Name: "demo", Status: "stopped"})
 	identity := archive.SourceIdentity{Device: 1, Inode: 2, Size: 3, ModTimeUnixNano: 4, EnvJSONSHA256: "hash"}
-	archiveOps := &exportArchiveFake{identities: []archive.SourceIdentity{identity, identity, identity}}
+	archiveOps := &exportArchiveFake{identities: []archive.SourceIdentity{identity, identity}}
 	packer := &exportPackerFake{write: []byte("archive")}
 	stdout, stderr := &strings.Builder{}, &strings.Builder{}
 	err := ExportToStdout(context.Background(), root, "demo", stdoutExportOptions(&lifecycleHostFake{state: dockerops.ContainerState{Exists: true}}, &lifecycleContextFake{current: "default"}, stateAdapter{}, archiveOps, packer, stdout, stderr))

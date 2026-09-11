@@ -49,3 +49,17 @@ type Env struct {
 	// Written on the custom path only; empty on the default path.
 	Image string `json:"image,omitempty"`
 }
+
+// ImageRef is the image reference an environment was created from: the
+// recorded curated ref verbatim when present (D-53, custom-image
+// environments), otherwise the host-version-paired docker:<Version>-dind
+// (D-37, the default path and pre-D-53 archives). It is the single source of
+// truth for every consumer that has only an Env to work from — list
+// rendering and import preflight must never derive the reference
+// independently or they drift apart for custom-image environments.
+func ImageRef(env Env) string {
+	if env.Image != "" {
+		return env.Image
+	}
+	return "docker:" + env.Version + "-dind"
+}

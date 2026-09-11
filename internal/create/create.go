@@ -91,6 +91,8 @@ func (tlsVerifier) Verify(ctx context.Context, port int, certDir string) (string
 	if err != nil {
 		return "", "", err
 	}
+	// Close the per-verification TLS transport; the env client is not shared.
+	defer c.Close()
 	v, err := dockerops.EnvServerVersion(ctx, c)
 	if err != nil {
 		return "", "", err

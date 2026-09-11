@@ -3,6 +3,7 @@ package dockerops
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/moby/moby/api/types/container"
@@ -20,9 +21,13 @@ func RemoveDataDir(ctx context.Context, c *client.Client, path string) error {
 		return err
 	}
 
+	if err := ensureHelperImage(ctx, c, io.Discard); err != nil {
+		return err
+	}
+
 	created, err := c.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Config: &container.Config{
-			Image: "alpine",
+			Image: HelperImage,
 			Cmd:   []string{"sh", "-c", "rm -rf /mnt/* /mnt/.[!.]* /mnt/..?* 2>/dev/null || true"},
 		},
 		HostConfig: &container.HostConfig{

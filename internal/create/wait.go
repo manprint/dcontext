@@ -3,6 +3,7 @@ package create
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -51,6 +52,11 @@ func waitReady(ctx context.Context, port int, certDir string, interval, timeout 
 	pinger, err := newPinger(port, certDir)
 	if err != nil {
 		return fmt.Errorf("env not ready: build TLS client: %w", err)
+	}
+	// The production pinger owns an HTTP transport with pooled TLS
+	// connections; nothing else ever closes it.
+	if closer, ok := pinger.(io.Closer); ok {
+		defer closer.Close()
 	}
 
 	deadline := time.Now().Add(timeout)

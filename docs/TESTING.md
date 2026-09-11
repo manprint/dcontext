@@ -5,7 +5,7 @@ dcontext is tested at two levels: a Go unit test suite (no Docker daemon require
 
 ## Test framework and setup
 
-- **Framework:** Go's standard `testing` package (module `dcontext`, `go 1.25.9`).
+- **Framework:** Go's standard `testing` package (module `dcontext`, `go 1.27.1`).
 - **No external test dependencies** — the unit suite runs with `go test ./...` and never contacts a Docker daemon. Tests that need real flock contention or port binds use subprocess helpers (`exec.Command(os.Args[0], "-test.run=...")`) and `net.Listen` on loopback.
 - **UAT suite** is plain bash (`set -uo pipefail`) with shared helpers in `scripts/uat/lib.sh`; it requires a host Docker daemon, `jq`, `curl`, and `python3`. Help acceptance is also runnable without Docker.
 
@@ -16,9 +16,9 @@ dcontext is tested at two levels: a Go unit test suite (no Docker daemon require
 | `cmd/dcontext/*_test.go` | Cobra command wiring, guards, export/import command args, remove confirmation tokens, command-event instrumentation, `--archive-helper` marker protocol |
 | `internal/create/` | Create flow, name validation, port allocation, wait-for-ready, tagging |
 | `internal/lifecycle/` | Activate/deactivate/remove/export/import orchestration, failure injection |
-| `internal/archive/` | Tar/zstd pack/extract, symlink safety, metadata, space checks |
-| `internal/registry/` | State scan, env.json read/write, mutation locks, port reservation |
-| `internal/dockerops/` | Distribution error mapping, container stop, archive helper container config |
+| `internal/archive/` | Tar/zstd pack/extract, symlink safety, metadata, xattr buffer growth, space checks |
+| `internal/registry/` | State scan, env.json read/write, image-reference derivation, mutation locks, port reservation |
+| `internal/dockerops/` | Distribution error mapping, container stop, archive helper container config and cancellation contract, helper-image policy |
 | `internal/contextops/` | Env-var guard, docker context resolution |
 | `internal/list/` | Golden table/JSON/quiet output, hints, sorting |
 
@@ -27,9 +27,10 @@ dcontext is tested at two levels: a Go unit test suite (no Docker daemon require
 | Command | Runs |
 |---|---|
 | `make test` | Unit suite: `go test ./...` |
+| `make test-race` | Unit suite under the race detector: `go test -race ./...` |
 | `make test-help` | Daemon-free command-surface tests: Cobra help matrix, hidden-helper exclusion, and the `--archive-helper` marker protocol (`cmd/dcontext/archive_helper_protocol_test.go`, which builds the binary and runs it with `DCONTEXT_LOG_LEVEL=debug` to prove helper dispatch precedes logger initialization) |
 | `make test-e2e` | Builds the plugin, then runs the automated UAT suite: `bash scripts/uat/run.sh` (all `t-*.sh` scenarios + host-leak verification) |
-| `make test-all` | Full gate: unit + e2e + `go vet ./...` |
+| `make test-all` | Full gate: unit + race + e2e + `go vet ./...` |
 | `go test ./internal/archive/...` | Unit tests for one package (standard Go test filtering applies, e.g. `-run TestRoundTrip`, `-count=1`) |
 
 `make test-e2e` depends on `build`: every scenario installs `./docker-dcontext` into its isolated `DOCKER_CONFIG`, so without the rebuild the suite would either fail everywhere on a clean tree or silently validate a stale binary.
@@ -79,7 +80,7 @@ The 33 scenarios in `scripts/uat/` cover:
 - **Lifecycle:** `t-15` activate, `t-16` deactivate, `t-17` remove `--force`, `t-18` env-var guard, `t-19` broken-state force removal, `t-20` current-context remove rules, `t-21` remove confirmation.
 - **Export/import:** `t-22` golden export/import round trip, `t-23` hostile archive validation without mutation, `t-24` export preconditions, `t-25` force-import rollback, `t-27` `export --stdout` piped to rclone, `t-28` rclone piped to `import` on stdin, `t-30` `import --name` override (rename across env dir, env.json, container, and context; invalid override rejected mutation-free; occupied name refused without `--force`), `t-33` custom-image roundtrip (identity + digest preserved across export→import: env.json image/digest equality live↔archive and after import, container `Config.Image` == the ghcr ref; skips via exit 77 when ghcr unreachable — D-60).
 - **Concurrency:** `t-26` real cross-process flock contention with global-lock availability.
-- **Logging:** `t-29` logging contract — default `info` level, one JSON `command event` per invocation, `--log-level` > `DCONTEXT_LOG_LEVEL` > `info` precedence, invalid level rejected from either tier, `result=error` + `error_class` on failures, stdout purity with logging on, and no record on the `--help` path.
+- **Logging:** `t-29` logging contract — default `info` level, one JSON `command event` per invocation, `--log-level` > `DCONTEXT_LOG_LEVEL` > `info` precedence, invalid level rejected from either tier, `result=error` + `error_class` on failures, stdout purity with logging on, and no record on the `--help` path. Records on stderr are **pretty-printed** (2-space indent, blank line after each record — `internal/logging/pretty.go`), so the scenario reassembles whole objects (`{` … `}` at column 0) and pipes them through `jq -c` instead of grepping for compact JSON on one line.
 - **Help/CLI:** `t-32` help matrix — daemon-free (HLP-06): `create --help` lists `--custom-image` and the exact joined curated names, unknown-name `--custom-image` fails with the choices error listing both names, both-invalid surfaces the custom-image error (D-57), and every failed create is mutation-free (container/context sets + isolated-HOME env dir unchanged); no daemon guard and no ghcr gate — it always runs.
 
 Additional fixtures: `test-owned-fixture-cleanup.sh`, `test-t12-repeated.sh`, `test-t22-owned-fixture-cleanup.sh` exercise the harness's owned-fixture cleanup contract.
@@ -101,7 +102,20 @@ Recent bugfixes carry dedicated regression tests:
 - **Activate stops rival port holders (`internal/lifecycle/activate_test.go`):**
   - `TestActivateStopsConflictingPortEnv` — a conflicting environment is stopped before activation.
   - `TestActivateLeavesIdleDifferentPortEnvRunning`, `TestActivateStopConflictFailurePreservesTargetState`.
-- **Mutation locks (`cmd/dcontext/mutation_lock_test.go`, `internal/registry/lock_test.go`):** busy-environment fail-fast before host construction, global-vs-environment lock ordering, subprocess lock contention.
+- **Mutation locks (`cmd/dcontext/mutation_lock_test.go`, `internal/registry/lock_test.go`):** busy-environment fail-fast before host construction, global-vs-environment lock ordering, subprocess lock contention. `TestRemoveBusyLockFailsBeforeHostConstruction` asserts on the duration the *helper command* reports, not on the subprocess wall time — timing the process would measure test-binary startup, which under `-race` alone exceeds the fail-fast budget.
+- **Import lock target (`cmd/dcontext/import_lock_test.go`, `internal/lifecycle/import_test.go`):**
+  - `TestImportLocksTheOverriddenTargetName` — with `--name`, the lock covers the override.
+  - `TestImportIgnoresArchiveRootLockWhenRenamed` — a lock on the archive's own root name does not block a renamed import.
+  - `TestTargetNameIsTheLockedEnvironment` — the single `ImportSource.TargetName()` definition the command and `lifecycle.Import` both read.
+- **Archive helper cancellation (`internal/dockerops/archive_helper_test.go`):**
+  - `TestHelperTimeoutStopsWritingToCallerArchiveWriter` — a cancelled helper returns a timeout error, reclaims the observed container, and delivers nothing more to the caller's archive writer.
+  - `TestHaltableWriterDropsWritesAndNeverBlocksHalt` — the halt backstop drops post-halt writes and never blocks behind a wedged write.
+- **Xattr buffer growth (`internal/archive/xattr_linux_test.go`):** `TestListXattrsGrowsPastTheInitialBuffer`, `TestGetXattrGrowsPastTheInitialBuffer`, `TestReadXattrsSurvivesLargeNamespaces` — the kernel reports an undersized buffer as `ERANGE`, not as a short read, so the growth loop must retry on it; without the retry any inode with more than ~256 bytes of xattr names aborts the whole export. The tests skip when the filesystem cannot hold the xattr set.
+- **Image reference derivation (`internal/registry/image_ref_test.go`, `internal/list/custom_image_test.go`):** `TestImageRefKeepsCuratedRefs` and `TestMissingRowKeepsTheCuratedImageRef` — a `missing` custom-image row shows the curated ref, never a synthesized `docker:<version>-dind` tag.
+- **List reconcile cost (`internal/list/custom_image_test.go`):** `TestComposeReadsCurrentContextOnce`, `TestComposeWithoutEntriesNeverReadsCurrentContext`.
+- **Env TLS client lifetime (`internal/create/wait_test.go`):** `TestWaitReadyClosesThePinger` — the per-wait TLS client is closed on both the success and timeout paths.
+- **Helper image policy (`internal/dockerops/helper_image_test.go`):** `TestHelperImageIsPinnedAndShared`, `TestEnsureHelperImageIsANoOpWithoutAClient`.
+- **Port-less activation (`internal/lifecycle/activate_test.go`):** `TestActivatePortlessEnvStillSwitchesAwayFromCurrent` — a legacy `port: 0` record still deactivates the current environment, and never treats another port-less record as a port rival.
 
 ## Coverage requirements
 

@@ -74,7 +74,7 @@ func TestCreateHelpListsCustomImageFlagAndNames(t *testing.T) {
 	if !strings.Contains(out.String(), "--custom-image") {
 		t.Fatalf("help must show the --custom-image flag (CIM-09): %s", out.String())
 	}
-if !strings.Contains(out.String(), strings.Join(create.CustomImageNames(), ", ")) {
+	if !strings.Contains(out.String(), strings.Join(create.CustomImageNames(), ", ")) {
 		t.Fatalf("help must list the exact joined curated names %q (CIM-09, IN-03: prevents substring-vacuous pass): %s", strings.Join(create.CustomImageNames(), ", "), out.String())
 	}
 }

@@ -8,7 +8,7 @@ Docker CLI context. Switching environments is a single command.
 
 ## Prerequisites
 
-- **Go toolchain** — the module targets Go 1.25.9 (`go.mod`); build with a
+- **Go toolchain** — the module targets Go 1.27.1 (`go.mod`); build with a
   matching or newer toolchain.
 - **Docker CLI + running Docker daemon** — the plugin is a CLI plugin
   (`docker dcontext`), and `create` reads the host daemon version over

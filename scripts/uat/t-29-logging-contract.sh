@@ -27,10 +27,23 @@ run() {
   env "${envs[@]}" docker dcontext "$@" >"${OUT}" 2>"${ERR}"
 }
 
+# Structured records are pretty-printed (2-space indent, one blank line after
+# each record — internal/logging/pretty.go), so a record spans many lines and
+# a single-line grep for compact JSON can never match it. Reassemble whole
+# objects instead: the pretty writer indents every field, so an object opens
+# with "{" and closes with "}" at column 0, which brackets a record exactly
+# even when plain stderr diagnostics sit next to it. jq then re-emits each
+# record compacted, one per line, for the field assertions below.
+records() {
+  awk '/^\{$/ { buf = $0 "\n"; inrec = 1; next }
+       inrec    { buf = buf $0 "\n" }
+       /^\}$/   { if (inrec) { printf "%s", buf; inrec = 0 } }' "${ERR}" \
+    | jq -c 'select(.msg == "command event")'
+}
 # Number of "command event" records on stderr.
-events() { grep -c '"msg":"command event"' "${ERR}" || true; }
+events() { records | grep -c . || true; }
 # The single event record, for field assertions.
-event() { grep '"msg":"command event"' "${ERR}" | tail -1; }
+event() { records | tail -1; }
 
 # --- default level: info, one record, stdout untouched -----------------------
 run -- list

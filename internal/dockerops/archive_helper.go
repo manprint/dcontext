@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
@@ -19,7 +20,6 @@ import (
 )
 
 const (
-	helperImage          = "alpine"
 	helperExecutable     = "/dcontext-archive-helper"
 	helperSourceMount    = "/dcontext-source"
 	helperArchiveMount   = "/dcontext-archive"
@@ -27,6 +27,9 @@ const (
 	helperMarkerOK       = "DCTX-HELPER-OK"
 	helperMarkerError    = "DCTX-HELPER-ERR"
 	maxHelperDiagnostics = 64 << 10
+	// helperDrainTimeout bounds the post-cancellation wait for the stream
+	// demux goroutine after the attachment has been closed.
+	helperDrainTimeout = 5 * time.Second
 )
 
 // archiveDockerAPI is the narrow Docker seam used by helper transport. It
@@ -119,6 +122,9 @@ func (h *Host) ExtractEnvironment(ctx context.Context, archiveSpool *os.File, st
 }
 
 func (h *Host) runArchiveHelper(ctx context.Context, cfg client.ContainerCreateOptions, archiveOut io.Writer) (opErr error) {
+	if err := ensureHelperImage(ctx, h.c, io.Discard); err != nil {
+		return err
+	}
 	api := h.archiveAPI()
 	created, err := api.ContainerCreate(ctx, cfg)
 	if err != nil {
@@ -149,9 +155,16 @@ func (h *Host) runArchiveHelper(ctx context.Context, cfg client.ContainerCreateO
 		return fmt.Errorf("start archive helper: %w", err)
 	}
 	diagnostics := &boundedBuffer{limit: maxHelperDiagnostics}
+	// Both sinks are halted before the timeout path returns: the demux
+	// goroutine outlives this call by however long the hijacked connection
+	// takes to unblock, and it must never write to the caller's archive
+	// writer after the caller has moved on (for export --stdout that writer
+	// IS stdout, whose purity is a hard contract).
+	archiveSink := &haltableWriter{w: archiveOut}
+	diagnosticSink := &haltableWriter{w: diagnostics}
 	streamErr := make(chan error, 1)
 	go func() {
-		_, err := stdcopy.StdCopy(archiveOut, diagnostics, attached.Reader)
+		_, err := stdcopy.StdCopy(archiveSink, diagnosticSink, attached.Reader)
 		streamErr <- err
 	}()
 	select {
@@ -160,7 +173,16 @@ func (h *Host) runArchiveHelper(ctx context.Context, cfg client.ContainerCreateO
 			return fmt.Errorf("stream archive helper: %w", err)
 		}
 	case <-ctx.Done():
+		archiveSink.Halt()
+		diagnosticSink.Halt()
 		attached.Close()
+		// Closing the attachment unblocks the demux read; bound the wait so a
+		// wedged connection cannot hang the CLI after the deadline already
+		// expired.
+		select {
+		case <-streamErr:
+		case <-time.After(helperDrainTimeout):
+		}
 		return fmt.Errorf("archive helper timeout: %w", ctx.Err())
 	}
 	status, err := waitForHelper(ctx, wait)
@@ -190,7 +212,7 @@ func (h *Host) archiveAPI() archiveDockerAPI {
 func helperContainerConfig(args, binds []string) client.ContainerCreateOptions {
 	return client.ContainerCreateOptions{
 		Config: &container.Config{
-			Image:        helperImage,
+			Image:        HelperImage,
 			Cmd:          args,
 			AttachStdout: true,
 			AttachStderr: true,
@@ -247,6 +269,34 @@ func validateExpectedSource(source string, expected archive.SourceIdentity) erro
 	}
 	return nil
 }
+
+// haltableWriter forwards writes until Halt, after which it drops them and
+// reports success so the demux loop unwinds quietly.
+//
+// It exists because the stream demux runs in its own goroutine and can outlive
+// runArchiveHelper when the context expires: without it, that goroutine keeps
+// writing into a file the caller has already closed and removed, or into
+// stdout after the command reported failure.
+//
+// Halt is deliberately atomic rather than mutex-guarded: a mutex held across
+// the wrapped Write would make Halt block behind exactly the stuck write it is
+// trying to abandon. The cost is a one-write window — a Write already past the
+// flag check still lands. Closing the attachment and draining the goroutine
+// (see runArchiveHelper) is what closes that window in practice; the flag is
+// the backstop for a connection that refuses to unblock.
+type haltableWriter struct {
+	w      io.Writer
+	halted atomic.Bool
+}
+
+func (h *haltableWriter) Write(p []byte) (int, error) {
+	if h.halted.Load() {
+		return len(p), nil
+	}
+	return h.w.Write(p)
+}
+
+func (h *haltableWriter) Halt() { h.halted.Store(true) }
 
 type boundedBuffer struct {
 	data  []byte

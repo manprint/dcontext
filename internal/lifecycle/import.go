@@ -182,6 +182,20 @@ func InspectImportPath(path string) (*ImportSource, error) {
 	return source, err
 }
 
+// TargetName is the environment this source will be imported as: the --name
+// override when set, otherwise the archive's own root name. Callers must
+// acquire the mutation lock on THIS name — it is the only environment the
+// import mutates.
+func (s *ImportSource) TargetName() string {
+	if s == nil {
+		return ""
+	}
+	if s.OverrideName != "" {
+		return s.OverrideName
+	}
+	return s.Inspection.RootName
+}
+
 func (s *ImportSource) Close() error {
 	if s == nil || s.File == nil {
 		return nil
@@ -195,7 +209,8 @@ func (s *ImportSource) Close() error {
 }
 
 // Import applies a fully inspected immutable source. Callers acquire the
-// canonical mutation lock using source.Inspection.RootName before calling it.
+// canonical mutation lock using source.TargetName() before calling it — the
+// override name when --name was given, the archive root name otherwise.
 func Import(ctx context.Context, root string, source *ImportSource, force bool, opts RunOptions) error {
 	opts = opts.withDefaults()
 	if err := Guard(ctx, true); err != nil {
@@ -207,21 +222,15 @@ func Import(ctx context.Context, root string, source *ImportSource, force bool, 
 	if err := reinspectSource(source); err != nil {
 		return err
 	}
-	name := source.Inspection.RootName
-	// Apply --name override after reinspection (which resets Inspection)
-	if source.OverrideName != "" {
-		name = source.OverrideName
-		source.Inspection.RootName = name
-	}
+	// Apply the --name override after reinspection (which resets Inspection).
+	name := source.TargetName()
+	source.Inspection.RootName = name
 	if err := create.ValidateName(name); err != nil {
 		return err
 	}
 	spaceTarget := root
 	if !pathExists(spaceTarget) {
 		spaceTarget = filepath.Dir(spaceTarget)
-	}
-	if err := opts.Space.Check(spaceTarget, source.Inspection.Required.Total); err != nil {
-		return err
 	}
 	if err := opts.Space.Check(spaceTarget, source.Inspection.Required.Total); err != nil {
 		return err
@@ -635,14 +644,11 @@ func verifyImageState(ref, digest string, state dockerops.ImageState) error {
 	return fmt.Errorf("archived image digest mismatch: want %s", digest)
 }
 
-// imageReference returns the ref to pull for an imported env: the recorded
-// curated image ref verbatim (D-54, custom envs), else the host-paired
-// docker:<Version>-dind (D-37, legacy archives — backward compatible).
+// imageReference returns the ref to pull for an imported env (D-54 custom
+// envs, D-37 legacy archives). It delegates to registry.ImageRef so import
+// and list can never disagree about an environment's image.
 func imageReference(env registry.Env) string {
-	if env.Image != "" {
-		return env.Image
-	}
-	return "docker:" + env.Version + "-dind"
+	return registry.ImageRef(env)
 }
 
 func cleanupImportDir(ctx context.Context, opts RunOptions, dir string) error {
@@ -670,5 +676,3 @@ func hashSeekable(file *os.File) (string, error) {
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
-
-var _ = client.ContainerCreateOptions{}

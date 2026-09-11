@@ -103,9 +103,6 @@ func Activate(ctx context.Context, root, name string, opts RunOptions) error {
 // the container. Errors abort before any target mutation, keeping the
 // pre-mutation guarantee (D-31).
 func stopRivals(ctx context.Context, root, name string, port int, current string, opts RunOptions) error {
-	if port <= 0 {
-		return nil
-	}
 	entries, err := registry.Scan(root)
 	if err != nil {
 		return fmt.Errorf("scan environments for port %d: %w", port, err)
@@ -114,10 +111,16 @@ func stopRivals(ctx context.Context, root, name string, port int, current string
 		if e.Err != nil || e.Env == nil || e.Env.Name == name {
 			continue
 		}
-		if e.Env.Port != port && "dcontext-"+e.Env.Name != current {
+		rivalCtx := "dcontext-" + e.Env.Name
+		// A port claim only conflicts when the target actually has one: a
+		// pre-D-20 record with port 0 must not "collide" with every other
+		// port-less environment. The context-switch class stays unconditional
+		// so activating a port-less legacy environment still deactivates the
+		// currently selected one.
+		samePort := port > 0 && e.Env.Port == port
+		if !samePort && rivalCtx != current {
 			continue
 		}
-		rivalCtx := "dcontext-" + e.Env.Name
 		st, err := opts.Host.ContainerState(ctx, rivalCtx)
 		if err != nil {
 			return fmt.Errorf("check container '%s': %w", rivalCtx, err)
@@ -126,7 +129,7 @@ func stopRivals(ctx context.Context, root, name string, port int, current string
 			continue
 		}
 		reason := fmt.Sprintf("port %d", port)
-		if "dcontext-"+e.Env.Name == current {
+		if rivalCtx == current {
 			reason = "context switch"
 		}
 		if err := opts.Host.StopContainer(ctx, rivalCtx, 10); err != nil {

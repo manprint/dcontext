@@ -139,8 +139,9 @@ func Pack(sourceDir, rootName string, expected SourceIdentity, out io.Writer) er
 	if err := validateArchiveRootName(rootName); err != nil {
 		return err
 	}
-	env, err := readAuthoritativeEnv(sourceDir, rootName)
-	if err != nil {
+	// The authoritative env.json is validated against the root name before a
+	// single byte is produced; its contents are not otherwise needed here.
+	if _, err := readAuthoritativeEnv(sourceDir, rootName); err != nil {
 		return err
 	}
 	if err := verifyExpectedIdentity(sourceDir, expected); err != nil {
@@ -155,12 +156,23 @@ func Pack(sourceDir, rootName string, expected SourceIdentity, out io.Writer) er
 	if err != nil {
 		return fmt.Errorf("create zstd encoder: %w", err)
 	}
+	// Every early return below has to release the encoder's worker goroutines
+	// and buffer pool. Closing is idempotent through this helper, so the
+	// success path can still close explicitly and report the error.
+	encClosed := false
+	closeEnc := func() error {
+		if encClosed {
+			return nil
+		}
+		encClosed = true
+		return enc.Close()
+	}
+	defer func() { _ = closeEnc() }()
 	tw := tar.NewWriter(enc)
 	first := true
 	write := func(h *tar.Header, file *os.File) error {
 		if first {
 			if err := verifyExpectedIdentity(sourceDir, expected); err != nil {
-				_ = enc.Close()
 				return err
 			}
 			first = false
@@ -178,16 +190,13 @@ func Pack(sourceDir, rootName string, expected SourceIdentity, out io.Writer) er
 
 	rootInfo, err := os.Lstat(sourceDir)
 	if err != nil {
-		_ = enc.Close()
 		return err
 	}
 	rootHeader, err := headerFor(sourceDir, rootName+"/", rootInfo, nil)
 	if err != nil {
-		_ = enc.Close()
 		return err
 	}
 	if err := write(rootHeader, nil); err != nil {
-		_ = tw.Close()
 		return err
 	}
 	hardlinks := make(map[fileIdentity]string)
@@ -255,22 +264,15 @@ func Pack(sourceDir, rootName string, expected SourceIdentity, out io.Writer) er
 		return err
 	})
 	if err != nil {
-		_ = tw.Close()
-		_ = enc.Close()
 		return err
 	}
 	if err := tw.Close(); err != nil {
-		_ = enc.Close()
 		return fmt.Errorf("close tar archive: %w", err)
 	}
-	if err := enc.Close(); err != nil {
+	if err := closeEnc(); err != nil {
 		return fmt.Errorf("close zstd archive: %w", err)
 	}
-	if err := verifyExpectedIdentity(sourceDir, expected); err != nil {
-		return err
-	}
-	_ = env
-	return nil
+	return verifyExpectedIdentity(sourceDir, expected)
 }
 
 type fileIdentity struct{ device, inode uint64 }

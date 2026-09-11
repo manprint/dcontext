@@ -3,6 +3,7 @@
 package archive
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -43,6 +44,13 @@ func listXattrs(name string) ([]string, error) {
 		buf := make([]byte, size)
 		n, err := unix.Llistxattr(name, buf)
 		if err != nil {
+			// A buffer that is too small is reported as ERANGE, NOT as a
+			// short read — without this retry the growth loop is dead code
+			// and any file whose xattr names exceed the initial buffer
+			// fails the whole export as "metadata unsupported".
+			if errors.Is(err, unix.ERANGE) {
+				continue
+			}
 			return nil, err
 		}
 		if n == len(buf) {
@@ -65,6 +73,11 @@ func getXattr(name, key string) ([]byte, error) {
 		buf := make([]byte, size)
 		n, err := unix.Lgetxattr(name, key, buf)
 		if err != nil {
+			// ERANGE means the value does not fit — grow and retry (the
+			// kernel never returns a truncated value with a nil error).
+			if errors.Is(err, unix.ERANGE) {
+				continue
+			}
 			return nil, err
 		}
 		if n < len(buf) {

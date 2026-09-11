@@ -12,7 +12,7 @@ func newExportCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "export <name>",
 		Short: "Export a stopped dind environment",
-		Long:  "Export stopped, non-current <name> to ./<name>.tar.zst. Use --stdout to keep archive bytes on stdout for a pipeline; diagnostics stay on stderr.\n\nExamples:\n  docker dcontext export demo\n  docker dcontext export --stdout demo > demo.tar.zst",
+		Long:  "Export stopped, non-current <name> to ./<name>-<UTC timestamp>.tar.zst. Use --stdout to keep archive bytes on stdout for a pipeline; diagnostics stay on stderr.\n\nExamples:\n  docker dcontext export demo\n  docker dcontext export --stdout demo > demo.tar.zst",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := lifecycle.Guard(cmd.Context(), true); err != nil {

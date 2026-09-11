@@ -30,7 +30,7 @@ dcontext is a Docker CLI plugin (`docker dcontext`) written in Go that manages i
 
 > **After any code change**, re-run `make install` — the running plugin is the installed binary, not the build output. Updating the plugin is an in-place overwrite of that binary.
 
-Go `1.25.9` is required (see `go.mod`).
+Go `1.27.1` is required (see `go.mod`).
 
 ## Build commands
 
@@ -41,9 +41,10 @@ All commands are defined in the `Makefile`.
 | `make build` | Compile the plugin binary to `./docker-dcontext` (`CGO_ENABLED=0 go build -trimpath -o docker-dcontext ./cmd/dcontext`) |
 | `make install` | Build, then install the binary into `~/.docker/cli-plugins/` with mode 0755 |
 | `make test` | Run the Go unit test suite (`go test ./...`) |
+| `make test-race` | Run the unit suite under the race detector (`go test -race -count=1 ./...`) |
 | `make test-help` | Daemon-free command-surface tests: the help matrix, the hidden-helper exclusion, and the `--archive-helper` marker protocol (`go test ./cmd/dcontext -run 'TestHelp|TestHelper|TestArchiveHelper' -count=1`) |
 | `make test-e2e` | Rebuild the plugin, then run the automated UAT suite (`bash scripts/uat/run.sh`) — every `scripts/uat/t-*.sh` scenario plus the host/work-root leak checks, no manual steps |
-| `make test-all` | Full gate: unit tests + e2e UAT + `go vet ./...` |
+| `make test-all` | Full gate: unit tests + race detector + e2e UAT + `go vet ./...` |
 
 The full gate (`make test-all`) is the command to run before considering work complete.
 
@@ -105,6 +106,41 @@ Bugfixes are expected to ship with a regression test. Established examples:
 - `fix(archive)` — rootfs-anchored absolute symlinks, special-file skipping, setgid/sticky mode encoding → covered by archive pack/extract tests and hardened UAT scenarios (`t-22`, `t-23`).
 - `fix(registry,lifecycle)` — port uniqueness across environments; activating an environment stops rivals on the same port → covered by unit tests and the `t-12-create-concurrent` / `t-26-lock-busy` scenarios.
 - Logging/stream regressions — log records must never reach stdout (reserved for list rendering and export archives) → pinned by `internal/logging/` unit tests and UAT scenarios `t-29-logging-contract` and `t-27`/`t-28` (export stdout / import stdin purity).
+- `fix(cmd,lifecycle)` — `import --name` locked the archive's root name instead of the environment it writes → pinned by `cmd/dcontext/import_lock_test.go` (both directions) and `TestTargetNameIsTheLockedEnvironment`.
+- `fix(dockerops)` — the archive helper's stream demux could outlive a cancelled call and keep writing into the caller's archive writer → pinned by `TestHelperTimeoutStopsWritingToCallerArchiveWriter` and `TestHaltableWriterDropsWritesAndNeverBlocksHalt`.
+- `fix(archive)` — xattr buffer growth never triggered because the kernel signals an undersized buffer with `ERANGE`, not a short read → pinned by `internal/archive/xattr_linux_test.go`.
+
+A regression test has to fail against the old code. Verify that explicitly:
+revert the fix locally, confirm the new test fails for the stated reason, then
+restore it. A test that passes either way documents behavior but pins nothing.
+
+## Dependencies and toolchain
+
+The module targets Go `1.27.1` (`go.mod`); `GOTOOLCHAIN=auto` (the default)
+downloads it automatically for developers on an older toolchain. The build is
+`CGO_ENABLED=0` and static, so the same binary is what gets bind-mounted into
+the archive helper container.
+
+Direct dependencies are the Docker CLI plugin framework and context store
+(`github.com/docker/cli`), the moby API and client (`github.com/moby/moby/api`,
+`github.com/moby/moby/client`), Cobra, `gofrs/flock`, `klauspost/compress`
+(zstd), `golang.org/x/sys` (xattr/statfs syscalls), and the OCI/distribution
+reference and digest packages.
+
+To refresh them:
+
+```bash
+go get -u <direct module>...   # direct dependencies
+go get -u=patch ./...          # patch-level updates for the transitive graph
+go mod tidy
+make test-all
+```
+
+`github.com/docker/cli` drives most of the transitive graph and occasionally
+requires a matching bump of an indirect module it newly depends on (for
+example `github.com/fvbommel/sortorder`); a build failure inside a vendored
+docker/cli package is the signal to upgrade that indirect module rather than
+to pin the CLI back.
 
 ## Code style
 
@@ -152,6 +188,6 @@ No convention documented — no `CONTRIBUTING.md`, pull request template, or `.g
 
 No PR process is documented in the repository (no `CONTRIBUTING.md`, no `.github/PULL_REQUEST_TEMPLATE.md`, no CI workflows). Recommended baseline for submissions:
 
-- Run `make test-all` (strict runner regression + unit + e2e + vet) before submitting.
+- Run `make test-all` (unit + race + e2e + vet) before submitting.
 - Keep commits Conventional-Commit formatted per the conventions above.
 - Include regression tests with bugfixes.

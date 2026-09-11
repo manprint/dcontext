@@ -65,7 +65,11 @@ func newImportCommand() *cobra.Command {
 				}
 				source.OverrideName = nameOverride
 			}
-			name := source.Inspection.RootName
+			// The mutation lock must cover the environment this import
+			// actually writes, which is the override when one is given —
+			// locking the archive's own root name would leave the real
+			// target unprotected against a concurrent mutation.
+			name := source.TargetName()
 			stateRoot, root, err := mutationRoots()
 			if err != nil {
 				return err

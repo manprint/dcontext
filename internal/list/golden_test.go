@@ -53,8 +53,10 @@ type fakeCtxOps struct {
 	current string
 }
 
-func (f *fakeCtxOps) Exists(ctx context.Context, name string) (bool, error) { return f.exists[name], nil }
-func (f *fakeCtxOps) Current() (string, error)                              { return f.current, nil }
+func (f *fakeCtxOps) Exists(ctx context.Context, name string) (bool, error) {
+	return f.exists[name], nil
+}
+func (f *fakeCtxOps) Current() (string, error) { return f.current, nil }
 
 // ---- fixture ----
 

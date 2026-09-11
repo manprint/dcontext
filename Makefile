@@ -1,7 +1,7 @@
 BINARY := docker-dcontext
 PLUGIN_DIR := $(HOME)/.docker/cli-plugins
 
-.PHONY: build install test test-help test-e2e test-all
+.PHONY: build install test test-race test-help test-e2e test-all
 
 # build compiles the plugin binary (D-15). CGO disabled for a static binary;
 # -trimpath for reproducible builds.
@@ -17,6 +17,13 @@ install: build
 test:
 	go test ./...
 
+# test-race runs the unit suite under the race detector. It is a separate
+# target because the instrumented binary is several times slower to start,
+# which is exactly the property that used to break the lock fail-fast timing
+# assertion — that test now measures the command, not process startup.
+test-race:
+	go test -race -count=1 ./...
+
 # test-help runs the daemon-free command-surface tests: the help matrix, the
 # hidden-helper exclusion, and the --archive-helper marker protocol (STR-05).
 test-help:
@@ -29,6 +36,6 @@ test-help:
 test-e2e: build
 	bash scripts/uat/run.sh
 
-# test-all is the full gate: unit + e2e + vet.
-test-all: test test-e2e
+# test-all is the full gate: unit + race + e2e + vet.
+test-all: test test-race test-e2e
 	go vet ./...

@@ -60,6 +60,25 @@ custom path only, empty on the default path, D-53). Writes are atomic
 world-writable (mode 0600).
 Reads never take the global lock; only state-mutating commands lock.
 
+### Mutation locking
+
+`registry.AcquireMutationLocks` takes the global `.lock` exclusively for the
+short acquisition phase only, then retains the sorted per-environment
+`locks/<name>.lock` files for the whole command; `AcquireCreateMutationLocks`
+takes the global lock *shared* so independent creates can overlap, retrying
+briefly so an exclusive mutation can finish its own acquisition phase. Both
+are non-blocking on the per-environment lock: a busy environment fails fast
+with `environment '<name>' is busy` rather than queueing.
+
+The lock name is always **the environment the command mutates**. For every
+command but `import` that is the positional argument. For `import` it is
+`ImportSource.TargetName()`: the `--name` override when given, the archive's
+own root name otherwise. Locking the archive root name instead would leave the
+renamed target — its directory, its context, its container — mutated outside
+any lock while a concurrent `remove`/`activate`/`import` of that same name ran
+in parallel. `TargetName()` is the single definition both the command layer
+(which locks) and `lifecycle.Import` (which writes) read.
+
 ### Loopback port allocation
 
 `registry.ReservePort` (in `internal/registry/lock.go`) allocates from
@@ -180,8 +199,11 @@ records the same loopback port (the registry scan is the authoritative port
 claim — this also repairs envs created before registry-aware port
 allocation), and (2) the environment currently selected as the docker
 context, regardless of port — which makes activate a true switch (activating
-`odoo19` while `il-secondo` is current deactivates `il-secondo`). Rival
-env.json is committed as `stopped` so state matches the container. The env
+`odoo19` while `il-secondo` is current deactivates `il-secondo`). A port claim
+only participates when the target actually has one: a pre-D-20 record with
+`port` 0 never "collides" with another port-less record, but the
+context-switch class still applies to it. Rival env.json is committed as
+`stopped` so state matches the container. The env
 container is started, TLS readiness is waited for, the docker context is
 switched to `dcontext-<name>` (verified by reading `currentContext` back),
 and `env.json` is committed to `running`. `previousContext` is captured only
@@ -200,10 +222,35 @@ Safety order: stop container → remove the host container → switch away from
 `dcontext-<name>` context (only when it is currently selected) → remove
 context → remove dind data through a root helper container (dind writes
 root-owned files into the bind mount, so deletion from the plugin process is
-unreliable) → record terminal `removed` state, delete `env.json`, and delete
+unreliable — the helper runs `dockerops.HelperImage`, which is inspected and
+pulled if absent before any helper container is created, so a host that has
+never cached it does not fail mid-teardown) → record terminal `removed` state, delete `env.json`, and delete
 the env dir. `--force` permits removal of a running or unreadable environment
 but never bypasses a failed stop. Non-forced removal requires interactive
 confirmation.
+
+### List (`internal/list/list.go`)
+
+Read-only reconcile (D-12): every registry entry is matched against live
+container state and the current docker context, and nothing is written back.
+A corrupt `env.json` becomes a `partial` row plus a cleanup hint; a registered
+environment whose container was removed outside dcontext becomes `missing`
+plus a cleanup hint. The current context is read **once** per invocation, not
+once per row.
+
+The IMAGE column comes from the live container when one exists. For a
+`missing` row there is no container to read, so it falls back to
+`registry.ImageRef(env)` — the recorded curated `image` ref for a
+custom-image environment, the host-paired `docker:<version>-dind` otherwise.
+`registry.ImageRef` is the single derivation shared with import's pull
+preflight, so the row describes the image the environment was actually
+created from rather than a tag synthesized from `version` (on the custom path
+`version` is the env daemon's own version and the synthesized tag would not
+even exist).
+
+With zero environments no daemon is contacted at all; with environments
+present, a daemon or context-source failure is a hard error rather than a
+degraded table.
 
 ### Export (`internal/lifecycle/export.go` + `internal/archive`)
 
@@ -211,10 +258,15 @@ Requires the environment to be stopped and not current. Validates local state
 (env.json schema, identity, status) and captures a `SourceIdentity` (device,
 inode, size, mtime, env.json SHA-256); revalidation happens before packing
 and again immediately before the first archive byte. Packing runs **inside a
-short-lived alpine helper container** (`dockerops.PackEnvironment`): the env
-dir and the plugin binary itself are read-only binds, the helper executes the
-binary's hidden `--archive-helper pack` mode, archive bytes are stdout and
-protocol diagnostics are stderr (marker-framed). The archive is PAX tar over
+short-lived helper container** (`dockerops.PackEnvironment`) built from the
+pinned `dockerops.HelperImage`: the env dir and the plugin binary itself are
+read-only binds, the helper executes the binary's hidden `--archive-helper
+pack` mode, archive bytes are stdout and protocol diagnostics are stderr
+(marker-framed). The stdout/stderr demultiplexer runs in its own goroutine; on
+context cancellation the helper runner halts both sinks, closes the
+attachment and drains that goroutine before returning, so nothing is written
+into the caller's archive writer (stdout, or a temp file the caller is about
+to close and remove) after the command has reported failure. The archive is PAX tar over
 streaming zstd (`internal/archive/archive.go`): symlinks are validated against
 root escape (absolute targets are rootfs-anchored — the tree is consumed as a
 container root), hardlinks are encoded as `TypeLink`, xattrs ride in
@@ -237,9 +289,9 @@ and computes exact space requirements; a statfs-backed space check runs
 against the target filesystem before any mutation. `--force` replacement
 journals the old environment (container snapshot, context existence, env
 state, current-context) and restores it on rollback; without `--force`, any
-existing artifact is a hard error. Extraction happens inside the alpine
-helper (`--archive-helper extract`) into a sibling stage directory, then the
-stage is renamed into place. Image preflight (`preflightImage`) verifies the
+existing artifact is a hard error. Extraction happens inside the same pinned
+helper image (`--archive-helper extract`) into a sibling stage directory, then
+the stage is renamed into place. Image preflight (`preflightImage`) verifies the
 archived digest against the local image's repo digests, pulling the tagged
 image only when absent; the pulled ref comes from `imageReference`
 (`internal/lifecycle/import.go`): a custom env's recorded `env.Image` is used
@@ -272,8 +324,8 @@ verification.
 - `main.go` wires into the Docker CLI via the official plugin framework
   (`github.com/docker/cli/cli-plugins/plugin`), schema version `0.1.0`,
   vendor `dcontext`. The `--archive-helper` hidden mode dispatches the
-  in-binary archive pack/extract implementation used inside the alpine
-  helper container.
+  in-binary archive pack/extract implementation used inside the helper
+  container.
 - The binary is built as `docker-dcontext` (`make build`,
   `CGO_ENABLED=0 go build -trimpath ./cmd/dcontext`) and installed to
   `~/.docker/cli-plugins/docker-dcontext` (`make install`), which enables the
@@ -297,9 +349,10 @@ verification.
 
 | Abstraction | Location | Role |
 |---|---|---|
-| `registry.Env` / `registry.Scan` / `registry.WriteEnv` | `internal/registry/env.go`, `scan.go`, `write.go` | versioned per-environment state; partial-error scan semantics; atomic writes |
+| `registry.Env` / `registry.Scan` / `registry.WriteEnv` / `registry.ImageRef` | `internal/registry/env.go`, `scan.go`, `write.go` | versioned per-environment state; partial-error scan semantics; atomic writes; the single image-reference derivation shared by list and import |
 | `registry.MutationLocks` / `AcquireMutationLocks` / `AcquireCreateMutationLocks` / `ReservePort` | `internal/registry/lock.go` | nonblocking flock-based mutation locking (global reservation + sorted per-env locks); persistent port claims |
 | `dockerops.Host` | `internal/dockerops/dockerops.go` | pinned host-socket accessor implementing every consumer-side interface (list, lifecycle, create) |
+| `dockerops.HelperImage` / `ensureHelperImage` | `internal/dockerops/helper_image.go` | the one pinned image every short-lived root helper runs, inspected and pulled on demand before a helper container is created |
 | `create.RunOptions` / `HostOps` / `CtxOps` / `Waiter` / `Verifier` | `internal/create/create.go` | consumer-side seams for the create pipeline |
 | `create.ResolveTag` / `create.ValidateName` / `create.WaitReady` | `internal/create/tag.go`, `name.go`, `wait.go` | tag-chain resolution, name validation, TLS readiness polling |
 | `create.CustomImageRef` / `create.CustomImageNames` / `create.ValidateCustomImage` | `internal/create/custom.go` | curated custom-image map (single source of truth), sorted name listing (help/error), exact-match validation before mutation |
@@ -307,7 +360,7 @@ verification.
 | `archive.Pack` / `archive.Inspect` / `archive.Extract` | `internal/archive/archive.go` | streaming PAX/zstd engine: validation pass, space accounting, rootfs-anchored extraction via `os.OpenRoot` |
 | `archive.SourceIdentity` / `archive.SpaceChecker` | `internal/archive/archive.go` | export source immutability anchor; statfs space checks |
 | `contextops` re-exec + `CurrentContext` | `internal/contextops/*` | the only channel to the docker context store and config file |
-| `list.Compose` / `list.Row` / renderers | `internal/list/*` | read-only reconcile of registry vs. live container/context state; table/JSON/quiet render |
+| `list.Compose` / `list.Row` / renderers | `internal/list/*` | read-only reconcile of registry vs. live container/context state (one current-context read per invocation); table/JSON/quiet render |
 | `logging` (slog config, event schema, redaction) | `internal/logging/*` | invocation-scoped structured diagnostics on stderr (v1.2) |
 
 ## Directory structure rationale

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -214,15 +215,30 @@ func TestRemoveBusyLockFailsBeforeHostConstruction(t *testing.T) {
 		"DCTX_REMOVE_HOME="+home,
 		"DCTX_REMOVE_RESULT="+result,
 	)
-	started := time.Now()
 	if output, runErr := cmd.CombinedOutput(); runErr != nil {
 		t.Fatalf("remove helper failed: %v\n%s", runErr, output)
 	}
-	if elapsed := time.Since(started); elapsed > time.Second {
+	got, err := os.ReadFile(result)
+	if err != nil {
+		t.Fatalf("read remove helper result: %v", err)
+	}
+	// The helper reports how long the command itself took. Timing the whole
+	// subprocess instead would measure test-binary startup, which under -race
+	// alone exceeds the fail-fast budget and turns a real assertion into a
+	// toolchain-dependent flake.
+	elapsedText, message, found := strings.Cut(string(got), "\n")
+	if !found {
+		t.Fatalf("remove helper result is not '<elapsed-ns>\\n<error>': %q", got)
+	}
+	elapsedNS, convErr := strconv.ParseInt(elapsedText, 10, 64)
+	if convErr != nil {
+		t.Fatalf("remove helper elapsed %q: %v", elapsedText, convErr)
+	}
+	if elapsed := time.Duration(elapsedNS); elapsed > time.Second {
 		t.Fatalf("busy remove waited %s, want fail-fast", elapsed)
 	}
-	if got, err := os.ReadFile(result); err != nil || string(got) != "acquire mutation lock: environment 'demo' is busy" {
-		t.Fatalf("remove helper result = %q, %v", got, err)
+	if message != "acquire mutation lock: environment 'demo' is busy" {
+		t.Fatalf("remove helper result = %q", message)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".dcontext", "environments")); !os.IsNotExist(err) {
 		t.Fatalf("busy remove created environments root: %v", err)
@@ -236,11 +252,16 @@ func TestRemoveBusyLockSubprocessHelper(t *testing.T) {
 	t.Setenv("HOME", os.Getenv("DCTX_REMOVE_HOME"))
 	cmd := newRemoveCommand()
 	cmd.SetArgs([]string{"demo", "--force"})
+	started := time.Now()
 	err := cmd.ExecuteContext(context.Background())
+	elapsed := time.Since(started)
 	if err == nil {
 		err = errors.New("remove unexpectedly succeeded")
 	}
-	if writeErr := os.WriteFile(os.Getenv("DCTX_REMOVE_RESULT"), []byte(err.Error()), 0o600); writeErr != nil {
+	// "<elapsed-ns>\n<error message>": the parent asserts on the command's own
+	// duration, not on process startup.
+	payload := strconv.FormatInt(elapsed.Nanoseconds(), 10) + "\n" + err.Error()
+	if writeErr := os.WriteFile(os.Getenv("DCTX_REMOVE_RESULT"), []byte(payload), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
 	}
 }

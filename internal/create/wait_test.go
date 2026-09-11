@@ -122,3 +122,46 @@ func TestWaitReadyCertPrecheck(t *testing.T) {
 		t.Fatalf("pinger must not be constructed when certs are missing (constructed %d times)", ff.calls)
 	}
 }
+
+// closablePinger is a Pinger that also owns a connection, like the production
+// TLS client does.
+type closablePinger struct {
+	fakePinger
+	closes int
+}
+
+func (c *closablePinger) Close() error {
+	c.closes++
+	return nil
+}
+
+// TestWaitReadyClosesThePinger pins the lifetime of the env TLS client.
+//
+// Each wait builds its own client with its own HTTP transport and TLS
+// connection pool, and nothing else ever closes it: create waits once and
+// verifies once, import waits per rollback attempt. Leaving them open leaks a
+// transport (and its idle keep-alive connection to the env daemon) per call.
+func TestWaitReadyClosesThePinger(t *testing.T) {
+	certDir := t.TempDir()
+	writeClientCerts(t, certDir)
+	for _, test := range []struct {
+		name       string
+		succeedsAt int
+		wantErr    bool
+	}{
+		{name: "success", succeedsAt: 1},
+		{name: "timeout", succeedsAt: 0, wantErr: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			pinger := &closablePinger{fakePinger: fakePinger{err: errors.New("refused"), succeedsAt: test.succeedsAt}}
+			err := waitReady(context.Background(), 2375, certDir, time.Millisecond, 10*time.Millisecond,
+				func(int, string) (Pinger, error) { return pinger, nil })
+			if (err != nil) != test.wantErr {
+				t.Fatalf("waitReady error = %v, wantErr = %t", err, test.wantErr)
+			}
+			if pinger.closes != 1 {
+				t.Fatalf("pinger closed %d times, want exactly 1", pinger.closes)
+			}
+		})
+	}
+}

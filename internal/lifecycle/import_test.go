@@ -385,3 +385,33 @@ func TestImportWithNameOverrideUsesOverriddenName(t *testing.T) {
 		t.Fatalf("expected directory at %s/custom, not found", root)
 	}
 }
+
+// TestTargetNameIsTheLockedEnvironment pins the single definition of "which
+// environment does this import write". Command and Import must agree on it:
+// the lock is taken by the command, the directory is written by Import, and a
+// disagreement means the write happens outside its own lock.
+func TestTargetNameIsTheLockedEnvironment(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		source   *ImportSource
+		expected string
+	}{
+		{name: "nil", source: nil, expected: ""},
+		{
+			name:     "archive root",
+			source:   &ImportSource{Inspection: archive.Inspection{RootName: "packaged"}},
+			expected: "packaged",
+		},
+		{
+			name:     "override wins",
+			source:   &ImportSource{Inspection: archive.Inspection{RootName: "packaged"}, OverrideName: "renamed"},
+			expected: "renamed",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := test.source.TargetName(); got != test.expected {
+				t.Fatalf("TargetName() = %q, want %q", got, test.expected)
+			}
+		})
+	}
+}

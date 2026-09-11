@@ -10,7 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
@@ -115,6 +118,13 @@ type fakeArchiveAPI struct {
 	status    int64
 	stdout    []byte
 	stderr    []byte
+
+	// stall/lateStdout model a helper that is still streaming when the
+	// caller's context expires: the attach goroutine emits stdout, blocks on
+	// stall, then tries one more frame and closes lateAttempted.
+	stall         chan struct{}
+	lateStdout    []byte
+	lateAttempted chan struct{}
 }
 
 func (f *fakeArchiveAPI) ContainerCreate(_ context.Context, opts client.ContainerCreateOptions) (client.ContainerCreateResult, error) {
@@ -134,6 +144,15 @@ func (f *fakeArchiveAPI) ContainerAttach(_ context.Context, _ string, _ client.C
 	go func() {
 		defer server.Close()
 		writeFrame(server, stdcopy.Stdout, f.stdout)
+		if f.stall != nil {
+			<-f.stall
+			// The caller has already given up; a write into a closed pipe
+			// must not hang the fake, so bound it.
+			_ = server.SetWriteDeadline(time.Now().Add(2 * time.Second))
+			writeFrame(server, stdcopy.Stdout, f.lateStdout)
+			close(f.lateAttempted)
+			return
+		}
 		writeFrame(server, stdcopy.Stderr, f.stderr)
 	}()
 	return client.ContainerAttachResult{HijackedResponse: client.NewHijackedResponse(clientConn, "")}, nil
@@ -160,4 +179,115 @@ func writeFrame(w io.Writer, typ stdcopy.StdType, data []byte) {
 
 func itoa(value int) string {
 	return strconv.Itoa(value)
+}
+
+// signalWriter records everything written and announces the first write.
+type signalWriter struct {
+	mu    sync.Mutex
+	data  []byte
+	first chan struct{}
+	once  sync.Once
+}
+
+func (w *signalWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	w.data = append(w.data, p...)
+	w.mu.Unlock()
+	w.once.Do(func() { close(w.first) })
+	return len(p), nil
+}
+
+func (w *signalWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return string(w.data)
+}
+
+// TestHelperTimeoutStopsWritingToCallerArchiveWriter pins the cancellation
+// contract of the stream demux.
+//
+// The demux runs in its own goroutine and can outlive runArchiveHelper: on a
+// context deadline the function returns while that goroutine is still holding
+// the caller's archive writer. For `export --stdout` the writer IS stdout and
+// for a file export it is a temp file the caller closes and removes on the way
+// out — so a post-return write is either corruption of a reported-failed
+// command's output or a write into a closed descriptor. Nothing may reach the
+// caller's writer after the timeout error is returned.
+func TestHelperTimeoutStopsWritingToCallerArchiveWriter(t *testing.T) {
+	fake := &fakeArchiveAPI{
+		status:        0,
+		stdout:        []byte("early-archive-bytes"),
+		stall:         make(chan struct{}),
+		lateStdout:    []byte("late-archive-bytes"),
+		lateAttempted: make(chan struct{}),
+	}
+	host := &Host{api: fake}
+	sink := &signalWriter{first: make(chan struct{})}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- host.runArchiveHelper(ctx, helperContainerConfig(nil, nil), sink) }()
+
+	<-sink.first // the demux is streaming into the caller's writer
+	cancel()
+
+	err := <-done
+	if err == nil || !strings.Contains(err.Error(), "archive helper timeout") {
+		t.Fatalf("cancelled helper error = %v, want an archive helper timeout", err)
+	}
+	if fake.removed != "observed-helper-id" {
+		t.Fatalf("cancelled helper left the observed container: removed = %q", fake.removed)
+	}
+
+	close(fake.stall) // the helper keeps streaming after the caller gave up
+	<-fake.lateAttempted
+
+	if got := sink.String(); strings.Contains(got, "late-archive-bytes") {
+		t.Fatalf("demux wrote to the caller's archive writer after the timeout: %q", got)
+	}
+}
+
+// TestHaltableWriterDropsWritesAndNeverBlocksHalt pins both halves of the
+// backstop: after Halt nothing reaches the wrapped sink, and Halt itself
+// returns even while a write is stuck — a mutex-guarded variant would
+// deadlock on exactly the wedged writer it is meant to abandon.
+func TestHaltableWriterDropsWritesAndNeverBlocksHalt(t *testing.T) {
+	var sink bytes.Buffer
+	w := &haltableWriter{w: &sink}
+	if n, err := w.Write([]byte("before")); n != 6 || err != nil {
+		t.Fatalf("pre-halt write = %d, %v", n, err)
+	}
+	w.Halt()
+	// A dropped write still reports the full length: the demux must see
+	// success and unwind, not an error it would report as a stream failure.
+	if n, err := w.Write([]byte("after")); n != 5 || err != nil {
+		t.Fatalf("post-halt write = %d, %v", n, err)
+	}
+	if sink.String() != "before" {
+		t.Fatalf("sink = %q, want only the pre-halt bytes", sink.String())
+	}
+
+	release := make(chan struct{})
+	blocked := &haltableWriter{w: blockingWriter{release: release}}
+	writing := make(chan struct{})
+	go func() {
+		close(writing)
+		_, _ = blocked.Write([]byte("stuck"))
+	}()
+	<-writing
+	halted := make(chan struct{})
+	go func() { blocked.Halt(); close(halted) }()
+	select {
+	case <-halted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Halt blocked behind an in-flight write")
+	}
+	close(release)
+}
+
+type blockingWriter struct{ release chan struct{} }
+
+func (b blockingWriter) Write(p []byte) (int, error) {
+	<-b.release
+	return len(p), nil
 }

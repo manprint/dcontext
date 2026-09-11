@@ -47,6 +47,17 @@ var statusRank = map[string]int{"running": 0, "stopped": 1, "missing": 2, "parti
 func Compose(ctx context.Context, entries []registry.Entry, host HostOps, ctxOps ContextOps) ([]Row, []string, error) {
 	rows := make([]Row, 0, len(entries))
 	var hints []string
+	// The current context is one config-file read for the whole view, not one
+	// per row: it cannot change meaningfully mid-render, and re-reading it per
+	// entry only multiplies the failure surface.
+	current := ""
+	if len(entries) > 0 {
+		cur, err := ctxOps.Current()
+		if err != nil {
+			return nil, nil, err
+		}
+		current = cur
+	}
 	for _, e := range entries {
 		if e.Err != nil {
 			// D-13: corrupt/unreadable env.json → partial + cleanup hint.
@@ -73,7 +84,11 @@ func Compose(ctx context.Context, entries []registry.Entry, host HostOps, ctxOps
 		case !st.Exists:
 			// D-11/D-14: container removed externally → missing + hint, no auto-repair.
 			row.Status = "missing"
-			row.Image = "docker:" + env.Version + "-dind" // A1
+			// A1: no container to read the image from — fall back to the
+			// environment's own record. registry.ImageRef keeps the curated
+			// ref for custom-image environments instead of synthesizing a
+			// docker:<version>-dind tag that was never used (D-53).
+			row.Image = registry.ImageRef(*env)
 			hints = append(hints, fmt.Sprintf("environment '%s': container missing — run 'docker dcontext remove %s' to clean up", env.Name, env.Name))
 		case st.Running:
 			// D-11: context absence does not change status, only adds a hint.
@@ -92,11 +107,7 @@ func Compose(ctx context.Context, entries []registry.Entry, host HostOps, ctxOps
 		}
 		// D-10: ACTIVE iff currentContext == "dcontext-<name>"; "" never
 		// matches (Pitfall 6).
-		cur, err := ctxOps.Current()
-		if err != nil {
-			return nil, nil, err
-		}
-		row.Active = cur == name
+		row.Active = current == name
 		rows = append(rows, row)
 	}
 

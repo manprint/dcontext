@@ -68,7 +68,7 @@ func Export(ctx context.Context, root, name, outputDir string, opts RunOptions) 
 	if err != nil {
 		return fmt.Errorf("read environment '%s': %w", name, err)
 	}
-	if err := validateExportEnv(env, name); err != nil {
+	if err := validateExportEnvValue(env, name); err != nil {
 		return err
 	}
 	identity, err := opts.Archive.CaptureSourceIdentity(envDir)
@@ -90,13 +90,10 @@ func Export(ctx context.Context, root, name, outputDir string, opts RunOptions) 
 		return fmt.Errorf("cannot export environment '%s' while its context is current", name)
 	}
 
-	// Re-read after the caller's lock acquisition boundary. This is retained
-	// here even when the command already performed read-only inspection.
-	if err := revalidateExportSource(opts, envPath, envDir, name, identity); err != nil {
-		return err
-	}
-	// Last observable validation occurs immediately before Pack. Pack itself
-	// repeats identity checks before the first byte and after traversal.
+	// Last observable validation before any output exists: a re-read after the
+	// caller's lock-acquisition boundary. Pack itself repeats the identity
+	// check before the first byte and after traversal, so a single check here
+	// is the complete contract.
 	if err := revalidateExportSource(opts, envPath, envDir, name, identity); err != nil {
 		return err
 	}
@@ -156,7 +153,7 @@ func ExportToStdout(ctx context.Context, root, name string, opts RunOptions) err
 	if err != nil {
 		return fmt.Errorf("read environment '%s': %w", name, err)
 	}
-	if err := validateExportEnv(env, name); err != nil {
+	if err := validateExportEnvValue(env, name); err != nil {
 		return err
 	}
 	identity, err := opts.Archive.CaptureSourceIdentity(envDir)
@@ -177,9 +174,8 @@ func ExportToStdout(ctx context.Context, root, name string, opts RunOptions) err
 	if current == "dcontext-"+name {
 		return fmt.Errorf("cannot export environment '%s' while its context is current", name)
 	}
-	if err := revalidateExportSource(opts, envPath, envDir, name, identity); err != nil {
-		return err
-	}
+	// Single re-read after the caller's lock-acquisition boundary; Pack
+	// repeats the identity check before the first byte and after traversal.
 	if err := revalidateExportSource(opts, envPath, envDir, name, identity); err != nil {
 		return err
 	}
@@ -193,10 +189,6 @@ func ExportToStdout(ctx context.Context, root, name string, opts RunOptions) err
 	}
 	fmt.Fprintf(opts.Stderr, "environment '%s' exported to stdout\n", name)
 	return nil
-}
-
-func validateExportEnv(env registry.Env, name string) error {
-	return validateExportEnvValue(env, name)
 }
 
 func revalidateExportSource(opts RunOptions, envPath, envDir, name string, expected archive.SourceIdentity) error {
