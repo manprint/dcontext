@@ -1,12 +1,15 @@
 BINARY := docker-dcontext
 PLUGIN_DIR := $(HOME)/.docker/cli-plugins
+# VERSION is what the plugin reports to the Docker CLI (metadata Version):
+# the release tag on a tagged commit, otherwise tag-distance-sha[-dirty].
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 .PHONY: build install test test-race test-help test-e2e test-all
 
 # build compiles the plugin binary (D-15). CGO disabled for a static binary;
 # -trimpath for reproducible builds.
 build:
-	CGO_ENABLED=0 go build -trimpath -o $(BINARY) ./cmd/dcontext
+	CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$(VERSION)" -o $(BINARY) ./cmd/dcontext
 
 # install places the binary in the Docker CLI plugin dir with mode 0755 (D-15).
 # Updating = overwriting the binary in place (D-16).

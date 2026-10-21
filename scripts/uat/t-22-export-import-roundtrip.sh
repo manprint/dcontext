@@ -23,15 +23,16 @@ docker dcontext create "${ENV}" >/dev/null 2>&1 || fail "${ID}" "create fixture"
 docker dcontext deactivate "${ENV}" >/dev/null 2>&1 || fail "${ID}" "stop fixture"
 
 # Root helper creates root-owned bytes and links. Metadata fixture is chowned
-# back to the test user so user.* and POSIX ACL xattrs can be set without sudo.
-docker_default run --rm -v "${DATA_DIR}:/data" alpine sh -c '
+# back to the test user (whatever its uid — 1001 on GitHub runners) so user.*
+# and POSIX ACL xattrs can be set without sudo.
+docker_default run --rm -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -v "${DATA_DIR}:/data" alpine sh -c '
   printf "root-owned dcontext fixture\n" >/data/root-owned.bin
   ln /data/root-owned.bin /data/root-hardlink.bin
   ln -s root-owned.bin /data/root-symlink.bin
   chmod 0640 /data/root-owned.bin
   touch -d 2024-01-02T03:04:05Z /data/root-owned.bin
   printf "metadata fixture\n" >/data/metadata.bin
-  chown 1000:1000 /data/metadata.bin
+  chown "${HOST_UID}:${HOST_GID}" /data/metadata.bin
   chmod 0644 /data/metadata.bin
   chmod 0777 /data
   # dind creates backingFsBlockDev as a device node. Archive policy rejects

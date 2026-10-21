@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime/debug"
 	"strconv"
 
 	"github.com/docker/cli/cli-plugins/metadata"
@@ -14,6 +15,23 @@ import (
 
 	"dcontext/internal/archive"
 )
+
+// version is injected at build time (-ldflags "-X main.version=...", see the
+// Makefile: `git describe` of the checkout).
+var version string
+
+// pluginVersion is the version reported to the Docker CLI: the injected build
+// version, else the module version the Go toolchain stamped from VCS (a plain
+// `go build` in a tagged checkout), else "dev".
+func pluginVersion(injected string, info *debug.BuildInfo, ok bool) string {
+	if injected != "" {
+		return injected
+	}
+	if ok && info != nil && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return "dev"
+}
 
 // main wires the plugin into the Docker CLI via the official plugin framework
 // (D-18). The framework auto-registers the hidden docker-cli-plugin-metadata
@@ -29,13 +47,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, "DCTX-HELPER-OK")
 		return
 	}
+	info, ok := debug.ReadBuildInfo()
 	plugin.Run(func(dockerCLI command.Cli) *cobra.Command {
 		return newRootCmd()
 	}, metadata.Metadata{
 		// SchemaVersion must be exactly "0.1.0" — no other value exists.
 		SchemaVersion:    "0.1.0",    // mandatory
 		Vendor:           "dcontext", // mandatory
-		Version:          "0.1.0",
+		Version:          pluginVersion(version, info, ok),
 		ShortDescription: "Manage dcontext dind environments",
 	})
 }

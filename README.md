@@ -2,6 +2,8 @@
 
 # dcontext
 
+[![CI](https://github.com/manprint/dcontext/actions/workflows/ci.yml/badge.svg)](https://github.com/manprint/dcontext/actions/workflows/ci.yml)
+
 A Docker CLI plugin (`docker dcontext`) that manages isolated Docker environments, each backed by a private `docker:dind` container with its own TLS-secured daemon on a dedicated loopback port.
 
 dcontext gives you complete, isolated Docker environments on a single host. Each environment runs its own `docker:dind` daemon (host-version-paired image tag, never implicit `latest`), owns a private loopback port, and is exposed through a dedicated Docker CLI context. Switching environments is a single command.

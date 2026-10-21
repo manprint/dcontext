@@ -38,7 +38,7 @@ All commands are defined in the `Makefile`.
 
 | Command | Description |
 |---------|-------------|
-| `make build` | Compile the plugin binary to `./docker-dcontext` (`CGO_ENABLED=0 go build -trimpath -o docker-dcontext ./cmd/dcontext`) |
+| `make build` | Compile the plugin binary to `./docker-dcontext` (`CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$(VERSION)" ...`); `VERSION` defaults to `git describe --tags --always --dirty` and is what `docker info` reports as the plugin version |
 | `make install` | Build, then install the binary into `~/.docker/cli-plugins/` with mode 0755 |
 | `make test` | Run the Go unit test suite (`go test ./...`) |
 | `make test-race` | Run the unit suite under the race detector (`go test -race -count=1 ./...`) |

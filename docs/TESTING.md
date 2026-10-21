@@ -126,7 +126,13 @@ No coverage threshold is configured. There is no `coverageThreshold` in any test
 
 ## CI integration
 
-No CI pipeline is configured — there is no `.github/workflows/` directory and no other CI configuration in the repository. The `make test-all` target is the local full gate: unit suite, UAT e2e (which rebuilds the plugin first), and `go vet`.
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main`, every `v*` tag and every pull request, as three parallel jobs on `ubuntu-24.04`:
+
+- **Static analysis** — `gofmt`, `go mod tidy -diff`, `go vet`, `staticcheck`, `govulncheck` (tool versions pinned in the workflow).
+- **Unit and race tests** — `make test`, `make test-race`, `make build`.
+- **UAT (real Docker daemon)** — `make test-e2e` against the runner's Docker host (privileged dind, host networking, live ghcr and Docker Hub access); `scripts/uat/results/RESULTS.json` is uploaded as the `uat-results` artifact. A ghcr skip reds the job exactly as it reds a local run.
+
+The `make test-all` target is the same gate locally: unit suite, race detector, UAT e2e (which rebuilds the plugin first), and `go vet`.
 
 ## Known environmental caveats
 
