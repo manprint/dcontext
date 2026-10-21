@@ -34,7 +34,12 @@ if kind == "traversal": entries.append(info(root + "/../outside", data=b"x"))
 elif kind == "absolute": entries.append(info("/absolute", data=b"x"))
 elif kind == "symlink": entries.append(info(root + "/escape", typ=tarfile.SYMTYPE, link="../../outside"))
 elif kind == "future-hardlink": entries.append(info(root + "/later-link", typ=tarfile.LNKTYPE, link=root + "/later"))
-elif kind == "device": entries.append(info(root + "/device", typ=tarfile.CHRTYPE))
+elif kind == "device":
+    # 1:3 is a real device (/dev/null); a 0:0 char device is an overlay
+    # whiteout, which archives legitimately carry.
+    dev, data = info(root + "/device", typ=tarfile.CHRTYPE)
+    dev.devmajor, dev.devminor = 1, 3
+    entries.append((dev, data))
 elif kind == "fifo": entries.append(info(root + "/fifo", typ=tarfile.FIFOTYPE))
 elif kind == "duplicate-root": entries.append(info(root + "/", typ=tarfile.DIRTYPE))
 elif kind == "multiple-root": entries.append(info("other/", typ=tarfile.DIRTYPE))
@@ -63,7 +68,11 @@ PY
 
 snapshot() {
   local label="$1"
-  find "${HOME}/.dcontext" -mindepth 1 -printf '%P %y %s %m\n' 2>/dev/null | sort | sha256sum >"${WORK}/${label}.env"
+  # The import spool directory (~/.dcontext/tmp) is scratch infrastructure an
+  # import creates before it can validate anything, like locks/ and ports/.
+  # Only the directory entry itself is exempt: a spool left inside it is
+  # still a mutation.
+  find "${HOME}/.dcontext" -mindepth 1 ! -path "${HOME}/.dcontext/tmp" -printf '%P %y %s %m\n' 2>/dev/null | sort | sha256sum >"${WORK}/${label}.env"
   docker_default ps -a --filter name=dcontext- --format '{{.Names}} {{.State}}' | sort >"${WORK}/${label}.containers"
   docker_default context ls --format '{{.Name}}' | grep '^dcontext-' | sort >"${WORK}/${label}.contexts" || true
 }

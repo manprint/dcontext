@@ -60,6 +60,9 @@ func runArchiveHelper(args []string) error {
 		if *source == "" || *name == "" || *envHash == "" {
 			return errors.New("archive helper pack requires source, name, and expected identity")
 		}
+		if err := archive.RequireTrustedXattrAccess(); err != nil {
+			return err
+		}
 		return archive.Pack(*source, *name, archive.SourceIdentity{Device: *device, Inode: *inode, Size: *size, ModTimeUnixNano: *mtime, EnvJSONSHA256: *envHash}, os.Stdout)
 	case "extract":
 		set := flag.NewFlagSet("archive-helper extract", flag.ContinueOnError)
@@ -70,6 +73,9 @@ func runArchiveHelper(args []string) error {
 		}
 		if *archivePath == "" || *stage == "" {
 			return errors.New("archive helper extract requires archive and stage")
+		}
+		if err := archive.RequireTrustedXattrAccess(); err != nil {
+			return err
 		}
 		file, err := os.Open(*archivePath)
 		if err != nil {

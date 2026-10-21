@@ -8,6 +8,7 @@ import (
 	"dcontext/internal/contextops"
 	"dcontext/internal/create"
 	"dcontext/internal/lifecycle"
+	"dcontext/internal/registry"
 )
 
 type cliLifecycleCtxOps struct{}
@@ -58,6 +59,13 @@ func newActivateCommand() *cobra.Command {
 				Stderr: cmd.ErrOrStderr(),
 				Host:   host,
 				Ctx:    cliLifecycleCtxOps{},
+				LockEnv: func(name string) (func(), error) {
+					lock, err := registry.TryLockEnvironment(stateRoot, name)
+					if err != nil {
+						return nil, err
+					}
+					return func() { _ = lock.Unlock() }, nil
+				},
 			})
 		},
 	}

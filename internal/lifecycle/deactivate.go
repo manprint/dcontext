@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // Deactivate restores the context captured at activation, stops the
@@ -32,6 +33,16 @@ func Deactivate(ctx context.Context, root, name string, opts RunOptions) error {
 	previous := env.PreviousContext
 	if previous == "" {
 		previous = "default"
+	}
+	// Records written before Activate learned to inherit restore targets can
+	// name another environment's context; restoring to it is only useful
+	// while that daemon still runs.
+	if strings.HasPrefix(previous, "dcontext-") {
+		st, stErr := opts.Host.ContainerState(ctx, previous)
+		if stErr != nil || !st.Running || previous == ctxName {
+			fmt.Fprintf(opts.Stderr, "warning: previous context '%s' has no running daemon — restoring default\n", previous)
+			previous = "default"
+		}
 	}
 	if err := opts.Ctx.Use(ctx, previous); err != nil {
 		fmt.Fprintf(opts.Stderr, "warning: previous context '%s' not found — falling back to default\n", previous)

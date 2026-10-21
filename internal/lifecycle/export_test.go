@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,8 +18,6 @@ import (
 
 type exportArchiveFake struct {
 	identities []archive.SourceIdentity
-	reads      int
-	packCalls  int
 }
 
 func (f *exportArchiveFake) CaptureSourceIdentity(string) (archive.SourceIdentity, error) {
@@ -174,10 +173,50 @@ func TestExportToStdoutUsesConfiguredWritersAndNoFile(t *testing.T) {
 
 func TestPackWithSIGPIPEClassificationAndCleanup(t *testing.T) {
 	channelFactory := func() chan os.Signal { return make(chan os.Signal, 1) }
-	if err := packWithSIGPIPE(func() error { return syscall.EPIPE }, func(chan<- os.Signal, ...os.Signal) {}, channelFactory); err != nil {
-		t.Fatalf("EPIPE = %v", err)
+	noSignal := func(chan<- os.Signal, ...os.Signal) {}
+	sendSIGPIPE := func(ch chan<- os.Signal, _ ...os.Signal) { ch <- syscall.SIGPIPE }
+	for _, test := range []struct {
+		name       string
+		pack       func() error
+		notify     func(chan<- os.Signal, ...os.Signal)
+		wantBroken bool
+		wantErr    string
+	}{
+		{"complete", func() error { return nil }, noSignal, false, ""},
+		{"EPIPE", func() error { return fmt.Errorf("write: %w", syscall.EPIPE) }, noSignal, true, ""},
+		{"SIGPIPE only", func() error { return nil }, sendSIGPIPE, true, ""},
+		{"unrelated error", func() error { return errors.New("sentinel") }, sendSIGPIPE, false, "sentinel"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			broken, err := packWithSIGPIPE(test.pack, test.notify, channelFactory)
+			if broken != test.wantBroken {
+				t.Fatalf("brokenPipe = %t, want %t", broken, test.wantBroken)
+			}
+			if test.wantErr == "" && err != nil || test.wantErr != "" && (err == nil || err.Error() != test.wantErr) {
+				t.Fatalf("err = %v, want %q", err, test.wantErr)
+			}
+		})
 	}
-	if err := packWithSIGPIPE(func() error { return errors.New("sentinel") }, func(ch chan<- os.Signal, _ ...os.Signal) { ch <- syscall.SIGPIPE }, channelFactory); err == nil || err.Error() != "sentinel" {
-		t.Fatalf("non-EPIPE = %v", err)
+}
+
+// Regression (EXP-03): a reader that closes the pipe early still exits 0, but
+// the export must not report success over a truncated archive.
+func TestExportToStdoutBrokenPipeWarnsInsteadOfClaimingSuccess(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	exportEnv(t, root, "demo", registry.Env{SchemaVersion: registry.EnvSchemaVersion, Name: "demo", Status: "stopped"})
+	identity := archive.SourceIdentity{Device: 1, Inode: 2, Size: 3, ModTimeUnixNano: 4, EnvJSONSHA256: "hash"}
+	archiveOps := &exportArchiveFake{identities: []archive.SourceIdentity{identity, identity}}
+	packer := &exportPackerFake{err: fmt.Errorf("write zstd frame: %w", syscall.EPIPE)}
+	stdout, stderr := &strings.Builder{}, &strings.Builder{}
+	err := ExportToStdout(context.Background(), root, "demo", stdoutExportOptions(&lifecycleHostFake{state: dockerops.ContainerState{Exists: true}}, &lifecycleContextFake{current: "default"}, stateAdapter{}, archiveOps, packer, stdout, stderr))
+	if err != nil {
+		t.Fatalf("broken pipe must keep exit 0, got %v", err)
+	}
+	if strings.Contains(stderr.String(), "exported to stdout") {
+		t.Fatalf("truncated stream reported as complete: %q", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "archive on stdout is incomplete") {
+		t.Fatalf("missing truncation warning: %q", stderr.String())
 	}
 }

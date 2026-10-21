@@ -49,15 +49,7 @@ type jsonRow struct {
 func RenderJSON(w io.Writer, rows []Row) error {
 	out := make([]jsonRow, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, jsonRow{
-			Name:    r.Name,
-			Status:  r.Status,
-			Active:  r.Active,
-			Version: r.Version,
-			Image:   r.Image,
-			Size:    r.Size,
-			Created: r.Created,
-		})
+		out = append(out, jsonRow(r))
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

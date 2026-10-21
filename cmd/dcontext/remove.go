@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -48,7 +49,7 @@ func newRemoveCommand() *cobra.Command {
 				Host:   host,
 				Ctx:    cliLifecycleCtxOps{},
 				Confirm: func(name string) error {
-					return confirmRemove(cmd.InOrStdin(), cmd.ErrOrStderr(), name)
+					return confirmRemove(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), name)
 				},
 			})
 		},
@@ -57,14 +58,32 @@ func newRemoveCommand() *cobra.Command {
 	return cmd
 }
 
-func confirmRemove(in io.Reader, stderr io.Writer, name string) error {
+// confirmRemove prompts on stderr and reads one answer line. A final line
+// without a newline still counts ("printf y | ..."). The read runs aside so an
+// interrupt cancels the prompt instead of waiting for input that never comes.
+func confirmRemove(ctx context.Context, in io.Reader, stderr io.Writer, name string) error {
 	fmt.Fprintf(stderr, "Remove environment '%s'? [y/N] ", name)
-	line, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil {
+	type answer struct {
+		line string
+		err  error
+	}
+	read := make(chan answer, 1)
+	go func() {
+		line, err := bufio.NewReader(in).ReadString('\n')
+		read <- answer{line, err}
+	}()
+	var got answer
+	select {
+	case <-ctx.Done():
+		fmt.Fprintln(stderr)
+		return ctx.Err()
+	case got = <-read:
+	}
+	if got.err != nil && (!errors.Is(got.err, io.EOF) || got.line == "") {
 		return errors.New(removeConfirmationError)
 	}
-	answer := strings.TrimSpace(line)
-	if !strings.EqualFold(answer, "y") && !strings.EqualFold(answer, "yes") {
+	reply := strings.TrimSpace(got.line)
+	if !strings.EqualFold(reply, "y") && !strings.EqualFold(reply, "yes") {
 		return errors.New(removeConfirmationError)
 	}
 	return nil

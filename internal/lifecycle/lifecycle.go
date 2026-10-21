@@ -33,6 +33,9 @@ type RunOptions struct {
 	Extractor ArchiveExtractor
 	Space     archive.SpaceChecker
 	Now       func() time.Time
+	// LockEnv takes another environment's mutation lock before activate stops
+	// it as a rival; nil (tests) skips locking.
+	LockEnv func(name string) (unlock func(), err error)
 }
 
 // RemoveConfirmationError is returned when normal removal is not explicitly
@@ -202,6 +205,18 @@ func (o RunOptions) withDefaults() RunOptions {
 		o.Now = time.Now
 	}
 	return o
+}
+
+// cleanupTimeout bounds one rollback or teardown sequence. It is generous
+// because a sequence may delete a large dind data directory through a helper.
+const cleanupTimeout = 5 * time.Minute
+
+// cleanupContext derives the context for rollback and teardown. It drops the
+// parent's cancellation — an interrupted command must still release what it
+// created — but keeps its values and bounds the work so a wedged daemon cannot
+// hang the CLI forever.
+func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 }
 
 // Guard blocks mutating lifecycle commands when ambient Docker environment

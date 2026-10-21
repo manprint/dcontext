@@ -5,6 +5,8 @@ package archive
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path"
 	"sort"
 	"strings"
 
@@ -108,6 +110,39 @@ func applyXattrs(name string, records map[string]string) error {
 		if err := unix.Lsetxattr(name, key, []byte(records["SCHILY.xattr."+key]), 0); err != nil {
 			return metadataUnsupported(fmt.Sprintf("set xattr %q on %q: %v", key, name, err))
 		}
+	}
+	return nil
+}
+
+// mknodWhiteout creates a 0:0 character device (overlay whiteout) at rel
+// inside root. os.Root has no Mknod, so the parent is opened through root —
+// keeping the no-escape guarantee — and the node is created relative to that
+// descriptor. Linux permits unprivileged creation of exactly this device.
+func mknodWhiteout(root *os.Root, rel string) error {
+	parent, err := root.Open(path.Dir(rel))
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	return unix.Mknodat(int(parent.Fd()), path.Base(rel), unix.S_IFCHR, 0)
+}
+
+// RequireTrustedXattrAccess fails when a root helper cannot see the trusted.*
+// xattr namespace. Without CAP_SYS_ADMIN the kernel silently omits those names
+// from listxattr — no error is returned — so overlay opaque-directory markers
+// (trusted.overlay.opaque) would vanish from the archive unnoticed. A non-root
+// caller cannot read root-owned dind storage at all, so only root is checked.
+func RequireTrustedXattrAccess() error {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	hdr := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+	var data [2]unix.CapUserData
+	if err := unix.Capget(&hdr, &data[0]); err != nil {
+		return metadataUnsupported(fmt.Sprintf("read helper capabilities: %v", err))
+	}
+	if data[unix.CAP_SYS_ADMIN/32].Effective&(1<<(unix.CAP_SYS_ADMIN%32)) == 0 {
+		return metadataUnsupported("archive helper lacks CAP_SYS_ADMIN: trusted.* xattrs would be silently dropped")
 	}
 	return nil
 }

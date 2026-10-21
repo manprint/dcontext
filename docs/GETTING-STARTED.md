@@ -8,7 +8,7 @@ Docker CLI context. Switching environments is a single command.
 
 ## Prerequisites
 
-- **Go toolchain** — the module targets Go 1.27.1 (`go.mod`); build with a
+- **Go toolchain** — the module targets Go 1.27.1 (`go.mod`, `toolchain go1.27.3`); build with a
   matching or newer toolchain.
 - **Docker CLI + running Docker daemon** — the plugin is a CLI plugin
   (`docker dcontext`), and `create` reads the host daemon version over
@@ -70,8 +70,8 @@ The two curated names are `dind-official-full` and
 `dind-official-full-minimal`; `docker dcontext create --help` lists them.
 They resolve to pinned refs (never the floating `latest` tag):
 
-- `dind-official-full` → `ghcr.io/manprint/dind-official-full:1.0.3`
-- `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:1.0.3`
+- `dind-official-full` → `ghcr.io/manprint/dind-official-full:1.2.2`
+- `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:1.2.2`
 
 On the custom path, `env.json` records the image ref, the post-pull `sha256:`
 manifest digest, and the environment daemon's **actual** version (the host

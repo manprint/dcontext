@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
+	"github.com/docker/cli/cli-plugins/plugin"
 	"github.com/spf13/cobra"
 
 	"dcontext/internal/logging"
@@ -25,7 +30,19 @@ func newRootCmd() *cobra.Command {
 		},
 	}
 	root.PersistentFlags().StringVar(&logLevel, "log-level", "", "logging level: debug, info, warn, or error")
-	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		// Cobra runs only the nearest PersistentPreRunE, so this hook shadows
+		// the plugin framework's: chain it explicitly, or global flags such as
+		// --config are never applied and CLI-socket cancellation never arms.
+		// It is nil when the tree runs outside plugin.Run (tests).
+		if plugin.PersistentPreRunE != nil {
+			if err := plugin.PersistentPreRunE(cmd, args); err != nil {
+				return err
+			}
+			signals := make(chan os.Signal, interruptLimit)
+			signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+			cmd.SetContext(interruptContext(cmd.Context(), signals, cmd.ErrOrStderr(), os.Exit))
+		}
 		config, err := logging.Resolve(logLevel, os.Getenv(logging.EnvLevel))
 		if err != nil {
 			return err
@@ -48,6 +65,27 @@ func newRootCmd() *cobra.Command {
 		instrumentCommand(command)
 	}
 	return root
+}
+
+// interruptLimit is the signal count that forces an exit. In a terminal the
+// Docker CLI leaves signal handling to the plugin and expects this contract.
+const interruptLimit = 3
+
+// interruptContext cancels on the first SIGINT/SIGTERM so the running command
+// rolls back what it created (rollback contexts outlive the cancellation);
+// the interruptLimit-th signal exits at once for a wedged rollback.
+func interruptContext(parent context.Context, signals <-chan os.Signal, stderr io.Writer, exit func(int)) context.Context {
+	ctx, cancel := context.WithCancel(parent)
+	go func() {
+		<-signals
+		cancel()
+		for range interruptLimit - 1 {
+			<-signals
+		}
+		fmt.Fprintf(stderr, "\ngot %d SIGTERM/SIGINTs, forcefully exiting\n", interruptLimit)
+		exit(1)
+	}()
+	return ctx
 }
 
 func instrumentCommand(cmd *cobra.Command) {

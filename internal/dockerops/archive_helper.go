@@ -209,6 +209,12 @@ func (h *Host) archiveAPI() archiveDockerAPI {
 	return h.c
 }
 
+// helperContainerConfig builds the pack/extract helper. CAP_SYS_ADMIN is the
+// one capability added to Docker's default set: without it the kernel hides
+// the trusted.* xattr namespace (overlay opaque-directory markers) from both
+// listxattr and setxattr, so archives would silently lose layer semantics.
+// The helper runs only the bind-mounted dcontext binary, with a read-only
+// rootfs and no network, so the capability buys nothing beyond xattr access.
 func helperContainerConfig(args, binds []string) client.ContainerCreateOptions {
 	return client.ContainerCreateOptions{
 		Config: &container.Config{
@@ -218,7 +224,12 @@ func helperContainerConfig(args, binds []string) client.ContainerCreateOptions {
 			AttachStderr: true,
 			Tty:          false,
 		},
-		HostConfig: &container.HostConfig{Binds: binds, ReadonlyRootfs: true},
+		HostConfig: &container.HostConfig{
+			Binds:          binds,
+			ReadonlyRootfs: true,
+			CapAdd:         []string{"SYS_ADMIN"},
+			NetworkMode:    container.NetworkMode("none"),
+		},
 	}
 }
 

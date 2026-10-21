@@ -33,7 +33,7 @@ docker dcontext create --custom-image dind-official-full "${ENV}" >/dev/null 2>&
 ej="${ENV_DIR}/env.json"
 image_ref="$(jq -r .image "${ej}")"
 image_digest="$(jq -r .digest "${ej}")"
-assert_eq "${image_ref}" "ghcr.io/manprint/dind-official-full:1.0.3" "${ID} env.json image"
+assert_eq "${image_ref}" "ghcr.io/manprint/dind-official-full:1.2.2" "${ID} env.json image"
 jq -e '.digest | startswith("sha256:")' "${ej}" >/dev/null || fail "${ID}" "env.json digest missing sha256 prefix"
 docker dcontext deactivate "${ENV}" >/dev/null 2>&1 || fail "${ID}" "stop fixture"
 

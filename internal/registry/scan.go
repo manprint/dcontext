@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Entry is one discovered environment directory. Err is set when the
@@ -19,7 +20,9 @@ type Entry struct {
 }
 
 // Scan discovers environments under root (D-03): every subdirectory is an
-// environment; non-directory entries are skipped. A missing root is the
+// environment; non-directory entries are skipped, and so are dot-directories,
+// which are import stages and backups (environment names never start with a
+// dot). A missing root is the
 // zero-environment case and yields an empty result with no error. Only a root
 // that exists but cannot be read is fatal (Pitfall 5).
 func Scan(root string) ([]Entry, error) {
@@ -33,7 +36,7 @@ func Scan(root string) ([]Entry, error) {
 
 	entries := make([]Entry, 0, len(dirEntries))
 	for _, de := range dirEntries {
-		if !de.IsDir() {
+		if !de.IsDir() || strings.HasPrefix(de.Name(), ".") {
 			continue // every subdir is an environment; files are skipped (D-03)
 		}
 		entries = append(entries, readEntry(root, de.Name()))

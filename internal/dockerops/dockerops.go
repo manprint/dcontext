@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/image"
 	"github.com/moby/moby/client"
 )
@@ -21,11 +22,12 @@ type Host struct {
 	api archiveDockerAPI
 }
 
-// ImageState is the local image identity used by import preflight.
+// ImageState is the local image identity used by import preflight. RepoTags
+// holds every tag of the image ID: several tags commonly share one build.
 type ImageState struct {
 	Exists        bool
 	ID            string
-	CanonicalTag  string
+	RepoTags      []string
 	RepoDigests   []string
 	ContentDigest string
 	Available     bool
@@ -111,7 +113,7 @@ func (h *Host) RemoveContainer(ctx context.Context, id string) error {
 func (h *Host) InspectImage(ctx context.Context, ref string) (ImageState, error) {
 	inspected, err := h.c.ImageInspect(ctx, ref)
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "no such image") || strings.Contains(strings.ToLower(err.Error()), "not found") {
+		if cerrdefs.IsNotFound(err) {
 			return ImageState{}, fmt.Errorf("%w: %s", ErrImageNotFound, ref)
 		}
 		return ImageState{}, err
@@ -120,14 +122,10 @@ func (h *Host) InspectImage(ctx context.Context, ref string) (ImageState, error)
 }
 
 func imageState(inspected image.InspectResponse) ImageState {
-	tag := ""
-	if len(inspected.RepoTags) > 0 {
-		tag = inspected.RepoTags[0]
-	}
 	return ImageState{
 		Exists:        inspected.ID != "",
 		ID:            inspected.ID,
-		CanonicalTag:  tag,
+		RepoTags:      append([]string(nil), inspected.RepoTags...),
 		RepoDigests:   append([]string(nil), inspected.RepoDigests...),
 		ContentDigest: inspected.ID,
 		Available:     inspected.ID != "",
@@ -147,7 +145,7 @@ func (h *Host) ImageAvailable(ctx context.Context, id string) (bool, error) {
 	}
 	inspected, err := h.c.ImageInspect(ctx, id)
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "no such image") || strings.Contains(strings.ToLower(err.Error()), "not found") {
+		if cerrdefs.IsNotFound(err) {
 			return false, nil
 		}
 		return false, err
@@ -155,15 +153,18 @@ func (h *Host) ImageAvailable(ctx context.Context, id string) (bool, error) {
 	return inspected.ID != "", nil
 }
 
-func (h *Host) RemoveImage(ctx context.Context, id string) error {
-	_, err := h.c.ImageRemove(ctx, id, client.ImageRemoveOptions{Force: false, PruneChildren: false})
+// RemoveImage removes ref without force: given a tag it only drops that tag
+// (deleting the image solely when it was the last reference), so it never
+// takes out an image that other tags or containers still use.
+func (h *Host) RemoveImage(ctx context.Context, ref string) error {
+	_, err := h.c.ImageRemove(ctx, ref, client.ImageRemoveOptions{Force: false, PruneChildren: false})
 	return err
 }
 
 func (h *Host) ContainerSnapshot(ctx context.Context, name string) (ContainerSnapshot, error) {
 	inspected, err := h.c.ContainerInspect(ctx, name, client.ContainerInspectOptions{Size: false})
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "no such container") || strings.Contains(strings.ToLower(err.Error()), "not found") {
+		if cerrdefs.IsNotFound(err) {
 			return ContainerSnapshot{}, nil
 		}
 		return ContainerSnapshot{}, err

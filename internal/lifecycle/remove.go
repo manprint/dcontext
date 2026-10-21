@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"dcontext/internal/create"
+	"dcontext/internal/dockerops"
 	"dcontext/internal/registry"
 )
 
@@ -55,6 +56,19 @@ func Remove(ctx context.Context, root, name string, force bool, opts RunOptions)
 		}
 		if err := opts.Host.RemoveContainer(ctx, ctxName); err != nil {
 			return fmt.Errorf("remove container '%s': %w", ctxName, err)
+		}
+	}
+	// A create killed between bootstrap start and its rollback leaves the
+	// bootstrap container behind; it holds the certs bind and would block a
+	// later create of the same name.
+	bootName := ctxName + dockerops.ContainerBootstrapSuffix
+	boot, err := opts.Host.ContainerState(ctx, bootName)
+	if err != nil {
+		return fmt.Errorf("check container '%s': %w", bootName, err)
+	}
+	if boot.Exists {
+		if err := opts.Host.RemoveContainer(ctx, bootName); err != nil {
+			return fmt.Errorf("remove container '%s': %w", bootName, err)
 		}
 	}
 

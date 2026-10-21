@@ -50,7 +50,7 @@ read -r root_mode root_mtime root_uid <<<"${root_stat}"
 meta_xattr="$(getfattr --only-values -n user.dcontext.test "${DATA_DIR}/metadata.bin" 2>/dev/null)"
 meta_acl="$(getfacl -p "${DATA_DIR}/metadata.bin" | grep -E '^user:nobody:' || true)"
 image_digest="$(jq -r .digest "${ENV_DIR}/env.json")"
-original_image="$(docker_default inspect "${CN}" --format '{{.Config.Image}}')"
+original_image_id="$(docker_default inspect "${CN}" --format '{{.Image}}')"
 original_privileged="$(docker_default inspect "${CN}" --format '{{.HostConfig.Privileged}}')"
 original_network="$(docker_default inspect "${CN}" --format '{{.HostConfig.NetworkMode}}')"
 original_mounts="$(docker_default inspect "${CN}" --format '{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}')"
@@ -94,10 +94,16 @@ assert_eq "$(getfacl -p "${DATA_DIR}/metadata.bin" 2>/dev/null | grep -E '^user:
 assert_eq "$(readlink "${DATA_DIR}/root-symlink.bin")" "root-owned.bin" "${ID} symlink"
 
 imported_image="$(docker_default inspect "${CN}" --format '{{.Config.Image}}')"
+imported_image_id="$(docker_default inspect "${CN}" --format '{{.Image}}')"
 imported_privileged="$(docker_default inspect "${CN}" --format '{{.HostConfig.Privileged}}')"
 imported_network="$(docker_default inspect "${CN}" --format '{{.HostConfig.NetworkMode}}')"
 imported_mounts="$(docker_default inspect "${CN}" --format '{{range .Mounts}}{{.Destination}}={{.Source}};{{end}}')"
-assert_eq "${imported_image}" "${original_image}" "${ID} container image"
+# One build, possibly two names: create runs the tag it resolved (e.g.
+# docker:29.9-dind while the host's exact tag is unpublished) and records the
+# actual version, which import runs (docker:29.9.1-dind). The image ID is the
+# identity; the reference must be the one env.json implies.
+assert_eq "${imported_image_id}" "${original_image_id}" "${ID} container image identity"
+assert_eq "${imported_image}" "docker:$(jq -r .version "${ENV_DIR}/env.json")-dind" "${ID} container image reference"
 assert_eq "${imported_privileged}" "${original_privileged}" "${ID} container privileged"
 assert_eq "${imported_network}" "${original_network}" "${ID} container network mode"
 if ! python3 "$(dirname "${BASH_SOURCE[0]}")/t25_mount_comparator.py" "${original_mounts}" "${imported_mounts}"; then

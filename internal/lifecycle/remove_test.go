@@ -214,3 +214,26 @@ func TestRemoveGuardRunsBeforeStateRead(t *testing.T) {
 		t.Fatalf("guard must run before state read, got %d reads", state.readCount)
 	}
 }
+
+func TestRemoveDeletesLeftoverBootstrapContainer(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "demo", "data"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	opts, host, _, state, _ := removeOptions(registry.Env{Name: "demo", Status: "creating"})
+	host.state = dockerops.ContainerState{}
+	host.perName = map[string]dockerops.ContainerState{
+		"dcontext-demo" + dockerops.ContainerBootstrapSuffix: {Exists: true, Running: true},
+	}
+
+	if err := Remove(context.Background(), root, "demo", true, opts); err != nil {
+		t.Fatalf("Remove failed: %v", err)
+	}
+	if got := strings.Join(host.removeCalls, ","); got != "dcontext-demo"+dockerops.ContainerBootstrapSuffix {
+		t.Fatalf("leftover bootstrap must be removed, got remove calls %q", got)
+	}
+	if state.env.Status != "removed" {
+		t.Fatalf("unexpected env state: %+v", state.env)
+	}
+}

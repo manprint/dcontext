@@ -109,15 +109,33 @@ Bugfixes are expected to ship with a regression test. Established examples:
 - `fix(cmd,lifecycle)` — `import --name` locked the archive's root name instead of the environment it writes → pinned by `cmd/dcontext/import_lock_test.go` (both directions) and `TestTargetNameIsTheLockedEnvironment`.
 - `fix(dockerops)` — the archive helper's stream demux could outlive a cancelled call and keep writing into the caller's archive writer → pinned by `TestHelperTimeoutStopsWritingToCallerArchiveWriter` and `TestHaltableWriterDropsWritesAndNeverBlocksHalt`.
 - `fix(archive)` — xattr buffer growth never triggered because the kernel signals an undersized buffer with `ERANGE`, not a short read → pinned by `internal/archive/xattr_linux_test.go`.
+- `fix(archive,dockerops)` — overlay whiteouts were dropped on export and `trusted.overlay.*` xattrs were silently invisible to the unprivileged helper, so a restored container layer resurrected deleted files → pinned by `TestRoundTripPreservesOverlayWhiteouts`, `TestInspectAdmitsOnlyWhiteoutDeviceNodes` and the helper `CapAdd` assertion in `archive_helper_test.go`.
+- `fix(dockerops)` — `list` SIZE was 1024× too small (busybox `du -s` reports KiB) → pinned by `TestHumanizeDuKiBScalesBlocksToBytes`.
+- `fix(cmd)` — the root `PersistentPreRunE` shadowed the plugin framework's (no `--config`, no cancellation) and Ctrl-C killed commands mid-way without rollback → pinned by `TestInterruptContextCancelsFirstAndExitsOnThird` and `TestReexecPinsChildToPluginConfigDir`.
+- `fix(lifecycle)` — a failed activate left the container running beside a `stopped` env.json; force import with `--name` persisted the archive's name; rollback ran under the cancelled command context; an archived port claimed by another environment was reused → pinned by `TestActivate_FailAt`, `TestForceImportWithNameOverridePersistsOverriddenName`, `TestImportRollbackUntagsPulledImageUnderLiveContext`, `TestImportReassignsPortClaimedByAnotherEnvironment`.
+- `fix(create)` — names `.`/`..` passed validation (path components under the registry root) → pinned by `TestValidateNameInvalid`.
+- `fix(lifecycle)` — `export --stdout` reported success over an archive truncated by a closed pipe → pinned by `TestExportToStdoutBrokenPipeWarnsInsteadOfClaimingSuccess` and the `brokenPipe` cases of `TestPackWithSIGPIPEClassificationAndCleanup`.
+- `fix(lifecycle)` — import failed with "digest mismatch" once the archived tag moved, though the build is still addressable by digest → pinned by `TestImportPullsArchivedDigestWhenTagMoved`, `TestImportDigestPinReleasesOwnedTagAndFailsClosed`, `TestVerifyImageStateDigestReferenceSkipsTagCheck`.
+- `fix(lifecycle)` — a failed activate left rivals stopped, the context switched, and (on an env.json write failure) the container running → pinned by `TestActivateFailureRestartsStoppedRivalAndRestoresContext` and the `context-use`/`write-env` cases of `TestActivate_FailAt`.
+- `fix(cmd,lifecycle)` — the import spool lived in `$TMPDIR` (RAM on a tmpfs `/tmp`, and bind-mounted by the helper from a path the daemon may not see); it now lives in `~/.dcontext/tmp`, and a hard-killed import's orphan is swept by the next one (flock-guarded) → pinned by `TestSpoolFromReaderBuffersToTempAndReturnsEmptySourcePath` and `TestCreateSpoolSweepsOnlyOrphanedSpools`.
+- `fix(archive)` end-to-end — `t-34-whiteout-roundtrip` deletes a file and replaces a directory inside a container in the env, and requires an identical `docker diff` after export → import.
+- `fix(uat)` — `t-09`/`t-22` failed whenever the host's exact `docker:<version>-dind` was unpublished (the documented X.Y fallback) → `t-09` now asserts the warned fallback only when Docker Hub lacks that tag (`dockerhub_tag_state`), `t-22` compares image IDs plus the reference env.json implies.
+- `fix(uat)` — the ghcr pre-flight kept the `:tag` in the token scope and manifest path (403/404), so `t-31`/`t-33` were skipped on every host; once running, `t-31` exposed host-side `docker inspect`/`rm` following the context `activate` had selected → both fixed in `scripts/uat/run.sh` and `t-31`.
 
 A regression test has to fail against the old code. Verify that explicitly:
 revert the fix locally, confirm the new test fails for the stated reason, then
 restore it. A test that passes either way documents behavior but pins nothing.
+The unit-test entries from `fix(archive,dockerops)` (whiteouts) onward were
+checked this way — one mutation per fix, each test re-run against it and seen
+failing, tree restored byte-for-byte — and `t-34` against a binary with
+whiteout packing disabled. The older entries and the UAT-only fixes
+(`t-09`/`t-22`, the ghcr probe) have not been mutation-checked.
 
 ## Dependencies and toolchain
 
-The module targets Go `1.27.1` (`go.mod`); `GOTOOLCHAIN=auto` (the default)
-downloads it automatically for developers on an older toolchain. The build is
+The module targets Go `1.27.1` and pins `toolchain go1.27.3` (`go.mod`), the
+first release with the crypto/x509 fix GO-2026-6809; `GOTOOLCHAIN=auto` (the
+default) downloads it automatically for developers on an older toolchain. The build is
 `CGO_ENABLED=0` and static, so the same binary is what gets bind-mounted into
 the archive helper container.
 
@@ -144,7 +162,7 @@ to pin the CLI back.
 
 ## Code style
 
-- Go code is formatted with `gofmt` and checked with `go vet ./...` (part of `make test-all`). No third-party linter is configured.
+- Go code is formatted with `gofmt` and checked with `go vet ./...` (part of `make test-all`). No third-party linter is configured; `staticcheck ./...` is clean and worth running before a release.
 - Diagnostics go to stderr; stdout stays pure for scriptable output (enforced by UAT scenario `t-06-json-purity` and the logging-contract scenario `t-29`).
 - No `.editorconfig`, ESLint/Prettier, or Biome configs exist — Go tooling is the standard.
 

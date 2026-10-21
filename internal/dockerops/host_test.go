@@ -193,8 +193,8 @@ func TestImageStatePopulatesIdentity(t *testing.T) {
 	if st.ID != "sha256:deadbeef" {
 		t.Fatalf("unexpected ID: %q", st.ID)
 	}
-	if st.CanonicalTag != "docker:29.7.2-dind" {
-		t.Fatalf("unexpected tag: %q", st.CanonicalTag)
+	if len(st.RepoTags) != 1 || st.RepoTags[0] != "docker:29.7.2-dind" {
+		t.Fatalf("unexpected tags: %v", st.RepoTags)
 	}
 	if st.ContentDigest != "sha256:deadbeef" {
 		t.Fatalf("unexpected content digest: %q", st.ContentDigest)
@@ -223,7 +223,7 @@ func inspectResponseFixture() image.InspectResponse {
 
 func newTestHost(t *testing.T, addr string) *Host {
 	t.Helper()
-	c, err := client.New(client.WithHost(addr), client.WithAPIVersionNegotiation())
+	c, err := client.New(client.WithHost(addr))
 	if err != nil {
 		t.Fatal(err)
 	}

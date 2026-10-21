@@ -3,12 +3,14 @@ package archive
 import (
 	"archive/tar"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -337,6 +339,74 @@ func TestPackSkipsSpecialFilesInSourceTree(t *testing.T) {
 	}
 }
 
+func TestRoundTripPreservesOverlayWhiteouts(t *testing.T) {
+	source := t.TempDir()
+	writeEnvFixture(t, source, "alpha")
+	// A deleted lower-layer file in an overlay upper dir (docker overlay2 or
+	// the containerd overlayfs snapshotter) is a 0:0 character device. Linux
+	// lets unprivileged callers create exactly this device.
+	layer := filepath.Join(source, "data", "snapshots", "3", "fs", "etc")
+	if err := os.MkdirAll(layer, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	whiteout := filepath.Join(layer, "motd")
+	if err := unix.Mknod(whiteout, unix.S_IFCHR, 0); err != nil {
+		t.Skipf("whiteout creation unavailable: %v", err)
+	}
+	identity, err := CaptureSourceIdentity(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archive bytes.Buffer
+	if err := Pack(source, "alpha", identity, &archive); err != nil {
+		t.Fatalf("pack with whiteout: %v", err)
+	}
+	if _, err := Inspect(bytes.NewReader(archive.Bytes())); err != nil {
+		t.Fatalf("inspect archive with whiteout: %v", err)
+	}
+	stage := filepath.Join(t.TempDir(), "stage")
+	if err := Extract(bytes.NewReader(archive.Bytes()), stage, NewStatfsSpaceChecker()); err != nil {
+		t.Fatalf("extract archive with whiteout: %v", err)
+	}
+	info, err := os.Lstat(filepath.Join(stage, "data", "snapshots", "3", "fs", "etc", "motd"))
+	if err != nil {
+		t.Fatalf("whiteout missing after round trip: %v", err)
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if info.Mode()&os.ModeCharDevice == 0 || !ok || st.Rdev != 0 {
+		t.Fatalf("restored entry is not a 0:0 whiteout: mode=%v", info.Mode())
+	}
+}
+
+func TestInspectAdmitsOnlyWhiteoutDeviceNodes(t *testing.T) {
+	tests := []struct {
+		name    string
+		header  tar.Header
+		wantErr bool
+	}{
+		{name: "whiteout", header: tar.Header{Typeflag: tar.TypeChar}},
+		{name: "char device", header: tar.Header{Typeflag: tar.TypeChar, Devmajor: 1, Devminor: 3}, wantErr: true},
+		{name: "char major only", header: tar.Header{Typeflag: tar.TypeChar, Devmajor: 8}, wantErr: true},
+		{name: "block device", header: tar.Header{Typeflag: tar.TypeBlock, Devmajor: 8}, wantErr: true},
+		{name: "block 0:0", header: tar.Header{Typeflag: tar.TypeBlock}, wantErr: true},
+		{name: "fifo", header: tar.Header{Typeflag: tar.TypeFifo}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := tt.header
+			h.Name = "alpha/node"
+			h.Format = tar.FormatPAX
+			_, err := Inspect(entryArchive(t, &h))
+			if tt.wantErr && !errors.Is(err, ErrArchiveType) {
+				t.Fatalf("error = %v, want ErrArchiveType", err)
+			}
+			if !tt.wantErr && err != nil {
+				t.Fatalf("whiteout rejected: %v", err)
+			}
+		})
+	}
+}
+
 func TestRoundTripPreservesRecordedImageAndDigest(t *testing.T) {
 	// CIM-13: export→import roundtrip must preserve the curated image ref
 	// (D-53 additive field) AND the recorded digest — readAuthoritativeEnv
@@ -457,6 +527,31 @@ func paxArchiveWithEnv(t *testing.T, records map[string]string) []byte {
 		t.Fatal(err)
 	}
 	return zstdBytes(t, buf.Bytes())
+}
+
+// entryArchive is a minimal valid archive (root + env.json) followed by one
+// extra entry under test.
+func entryArchive(t *testing.T, extra *tar.Header) io.Reader {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	if err := tw.WriteHeader(&tar.Header{Name: "alpha/", Mode: 0o755, Typeflag: tar.TypeDir, Format: tar.FormatPAX}); err != nil {
+		t.Fatal(err)
+	}
+	env := []byte(`{"schemaVersion":"1","name":"alpha"}`)
+	if err := tw.WriteHeader(&tar.Header{Name: "alpha/env.json", Mode: 0o600, Typeflag: tar.TypeReg, Format: tar.FormatPAX, Size: int64(len(env))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(env); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(extra); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return zstdReader(t, buf.Bytes())
 }
 
 func symlinkArchive(t *testing.T, linkname string) io.Reader {

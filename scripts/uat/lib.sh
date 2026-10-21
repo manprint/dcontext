@@ -44,6 +44,27 @@ need_cmd() {
 
 docker_default() { docker --context default "$@"; }
 
+# dockerhub_tag_state <repo> <tag> prints present, absent or unknown from an
+# anonymous manifest HEAD on Docker Hub (no pull; HEADs are not rate-limited).
+# For assertions that depend on what upstream publishes, e.g. whether the
+# host's exact docker:<version>-dind tag exists yet.
+dockerhub_tag_state() {
+  local repo="$1" tag="$2" token code
+  token="$(curl -fsS --max-time 10 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repo}:pull" 2>/dev/null | jq -r .token 2>/dev/null)"
+  if [ -z "${token}" ] || [ "${token}" = "null" ]; then
+    echo unknown
+    return
+  fi
+  code="$(curl -sS -o /dev/null -I --max-time 10 -w '%{http_code}' -H "Authorization: Bearer ${token}" \
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+    "https://registry-1.docker.io/v2/${repo}/manifests/${tag}" 2>/dev/null)"
+  case "${code}" in
+    200) echo present ;;
+    404) echo absent ;;
+    *) echo unknown ;;
+  esac
+}
+
 # Every archive, fixture, helper, log, and temporary path must remain below the
 # isolated WORK root. realpath also catches an existing symlink that escapes it.
 assert_work_only() {

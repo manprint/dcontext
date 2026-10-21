@@ -31,6 +31,7 @@ The state root is derived from the user home directory at runtime
 ├── .lock                  # global mutation lock (flock, mode 0600)
 ├── locks/                 # per-environment flock files (<name>.lock, mode 0600)
 ├── ports/                 # per-port flock files (<port>.lock, mode 0600), held across the create pipeline (`internal/registry/lock.go` ReservePort)
+├── tmp/                   # import spools (.dcontext-import-*.spool, dir mode 0700), flock-held while in use; orphans swept by the next import
 └── environments/
     └── <name>/            # one directory per environment (D-03/D-04)
         ├── env.json       # environment state (mode 0600, atomic writes)
@@ -95,8 +96,8 @@ On the **custom path**, `create --custom-image <name>` skips the tag chain
 entirely and resolves the name through the curated map (a compile-time
 constant, `internal/create/custom.go`):
 
-- `dind-official-full` → `ghcr.io/manprint/dind-official-full:1.0.3`
-- `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:1.0.3`
+- `dind-official-full` → `ghcr.io/manprint/dind-official-full:1.2.2`
+- `dind-official-full-minimal` → `ghcr.io/manprint/dind-official-full-minimal:1.2.2`
 
 The full pinned ref is used as-is — the host daemon version is never paired
 with it. The manifest digest is captured post-pull from the image's
@@ -168,7 +169,7 @@ Fix: `unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH`.
 
 | Variable | Role |
 |----------|------|
-| `DOCKER_CONFIG` | Context-store/config-file location for `CurrentContext` reads (Docker CLI `cli/config` loader is `DOCKER_CONFIG`-aware) |
+| `DOCKER_CONFIG` | Context-store/config-file location for `CurrentContext` reads (Docker CLI `cli/config` loader is `DOCKER_CONFIG`-aware). A global `docker --config <dir> dcontext …` is honored too: the plugin applies it through the plugin framework and pins every re-exec'd `docker context …` child to the same directory |
 | `DOCKER_CLI_PLUGIN_ORIGINAL_CLI_COMMAND` | Set by the Docker CLI plugin framework; the plugin uses it to re-exec the CLI for context-store writes (`internal/contextops/reexec.go`) |
 
 ### Read as configuration

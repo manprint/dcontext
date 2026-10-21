@@ -26,6 +26,12 @@ func newImportCommand() *cobra.Command {
 			if err := lifecycle.Guard(cmd.Context(), true); err != nil {
 				return err
 			}
+			// Reject a bad --name before spooling: the spool can be gigabytes.
+			if nameOverride != "" {
+				if err := create.ValidateName(nameOverride); err != nil {
+					return err
+				}
+			}
 			// TTY detection when no args (stdin mode)
 			if len(args) == 0 {
 				info, err := os.Stdin.Stat()
@@ -37,10 +43,15 @@ func newImportCommand() *cobra.Command {
 					return errors.New("stdin is a terminal")
 				}
 			}
+			stateRoot, root, err := mutationRoots()
+			if err != nil {
+				return err
+			}
+			spoolDir := lifecycle.ImportSpoolDir(stateRoot)
 			// Branch input source: stdin or file
 			var source *lifecycle.ImportSource
 			if len(args) == 0 {
-				s, err := lifecycle.SpoolFromReader(os.Stdin)
+				s, err := lifecycle.SpoolFromReader(os.Stdin, spoolDir)
 				if err != nil {
 					return err
 				}
@@ -50,7 +61,7 @@ func newImportCommand() *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("open import archive: %w", err)
 				}
-				s, err := lifecycle.SpoolImport(input)
+				s, err := lifecycle.SpoolImport(input, spoolDir)
 				_ = input.Close()
 				if err != nil {
 					return err
@@ -60,9 +71,6 @@ func newImportCommand() *cobra.Command {
 			defer source.Close()
 			// Apply --name override before lifecycle.Import
 			if nameOverride != "" {
-				if err := create.ValidateName(nameOverride); err != nil {
-					return err
-				}
 				source.OverrideName = nameOverride
 			}
 			// The mutation lock must cover the environment this import
@@ -70,10 +78,6 @@ func newImportCommand() *cobra.Command {
 			// locking the archive's own root name would leave the real
 			// target unprotected against a concurrent mutation.
 			name := source.TargetName()
-			stateRoot, root, err := mutationRoots()
-			if err != nil {
-				return err
-			}
 			locks, err := acquireMutationLocks(stateRoot, name)
 			if err != nil {
 				return err

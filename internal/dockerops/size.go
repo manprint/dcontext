@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 
@@ -14,9 +15,10 @@ import (
 )
 
 // SizeViaExec measures a container's data size by running
-// `du -s /var/lib/docker` inside the container (D-08). The du output
-// "<bytes> <path>" (tab or space separated) is parsed and humanized with
-// docker/go-units.
+// `du -sk /var/lib/docker` inside the container (D-08). du reports 1 KiB
+// blocks — busybox (the dind image) and GNU (custom images) alike, -k makes
+// it explicit — so the "<kib> <path>" output is scaled to bytes before being
+// humanized with docker/go-units.
 //
 // Errors propagate to the caller, which degrades the SIZE column to "-" with
 // a stderr note (Pitfall 10) — this function itself never prints. Callers
@@ -24,7 +26,7 @@ import (
 // container errors.
 func SizeViaExec(ctx context.Context, c *client.Client, containerName string) (string, error) {
 	exec, err := c.ExecCreate(ctx, containerName, client.ExecCreateOptions{
-		Cmd:          []string{"du", "-s", "/var/lib/docker"},
+		Cmd:          []string{"du", "-sk", "/var/lib/docker"},
 		AttachStdout: true,
 		AttachStderr: true,
 	})
@@ -43,13 +45,22 @@ func SizeViaExec(ctx context.Context, c *client.Client, containerName string) (s
 		return "", err
 	}
 
-	fields := strings.Fields(out.String())
+	return humanizeDuKiB(out.String())
+}
+
+// humanizeDuKiB parses `du -sk` output ("<kib>\t<path>") into a humanized
+// byte size.
+func humanizeDuKiB(output string) (string, error) {
+	fields := strings.Fields(output)
 	if len(fields) == 0 {
 		return "", fmt.Errorf("unexpected du output")
 	}
-	n, err := strconv.ParseInt(fields[0], 10, 64)
+	kib, err := strconv.ParseInt(fields[0], 10, 64)
 	if err != nil {
 		return "", err
 	}
-	return units.HumanSize(float64(n)), nil
+	if kib < 0 || kib > math.MaxInt64/1024 {
+		return "", fmt.Errorf("unexpected du size %d KiB", kib)
+	}
+	return units.HumanSize(float64(kib * 1024)), nil
 }

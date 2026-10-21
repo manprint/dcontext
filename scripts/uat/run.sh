@@ -34,13 +34,19 @@ fi
 # manifest HEAD (D-60, CIM-19 one-pull-per-variant). It never `docker pull`s
 # and never uses `docker manifest inspect` (daemon/experimental dependency) —
 # a manifest HEAD has zero pull side-effect.
-ghcr_reachable() { # ref like ghcr.io/manprint/dind-official-full:1.0.3
-  local ref="$1" token
-  token="$(curl -fsS --max-time 10 "https://ghcr.io/token?scope=repository:${ref#ghcr.io/}:pull&service=ghcr.io" 2>/dev/null | jq -r .token 2>/dev/null)" || return 1
-  [ -n "${token}" ] || return 1
+ghcr_reachable() { # ref like ghcr.io/manprint/dind-official-full:1.2.2
+  local ref="$1" repo tag token
+  # Split "ghcr.io/<repo>:<tag>": the token scope and the manifest path take
+  # the bare repository — with the tag left on, GHCR answers 403/404 and the
+  # custom scenarios were skipped on every host.
+  repo="${ref#ghcr.io/}"
+  tag="${repo##*:}"
+  repo="${repo%:*}"
+  token="$(curl -fsS --max-time 10 "https://ghcr.io/token?scope=repository:${repo}:pull&service=ghcr.io" 2>/dev/null | jq -r .token 2>/dev/null)" || return 1
+  [ -n "${token}" ] && [ "${token}" != "null" ] || return 1
   curl -fsSI --max-time 10 -H "Authorization: Bearer ${token}" \
-    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json" \
-    "https://ghcr.io/v2/${ref#ghcr.io/}/manifests/${ref##*:}" >/dev/null 2>&1
+    -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json" \
+    "https://ghcr.io/v2/${repo}/manifests/${tag}" >/dev/null 2>&1
 }
 
 # --- PRE-FLIGHT: ghcr reachability probe (D-60) ---
@@ -53,8 +59,8 @@ ghcr_reachable() { # ref like ghcr.io/manprint/dind-official-full:1.0.3
 # trusted from the probe (T-13-01/T-13-02).
 export UAT_GHCR_REACHABLE=1
 for ref in \
-  "ghcr.io/manprint/dind-official-full:1.0.3" \
-  "ghcr.io/manprint/dind-official-full-minimal:1.0.3"; do
+  "ghcr.io/manprint/dind-official-full:1.2.2" \
+  "ghcr.io/manprint/dind-official-full-minimal:1.2.2"; do
   ghcr_reachable "${ref}" || export UAT_GHCR_REACHABLE=0
 done
 if [ "${UAT_GHCR_REACHABLE}" = "1" ]; then
@@ -68,7 +74,7 @@ fi
 # {"status":"skip","reason":"ghcr unreachable"} in tests[], increments the
 # skipped counter, and reds the run via the final exit condition (D-60 — a
 # SKIP never masquerades as a pass; Pitfall 1). The skip applies ONLY to the
-# ghcr-gated custom scenarios (t-31/t-33); t-01..t-30 remain pass-only. The
+# ghcr-gated custom scenarios (t-31/t-33); every other scenario is pass-only. The
 # lib.sh cleanup_owned_fixture EXIT trap preserves the rc (lib.sh:197,202) so
 # 77 propagates intact through `bash "${script}"`. Owned-marker residue
 # policy: fixture residue is audited via the existing cleanup_marker →

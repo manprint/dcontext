@@ -27,7 +27,10 @@ const reservedPrefix = "dcontext-"
 
 // ValidateName checks an environment name against the locked rules (D-32):
 // charset [a-z0-9._-], max 63 chars (docker container-name limit), no
-// "dcontext-" prefix. It must be called before any state mutation (D-31).
+// "dcontext-" prefix, no leading dot. The name is a path component under the
+// registry root: "." and ".." would resolve to the root or its parent, and
+// dot-names are reserved for import stage and backup directories. It must be
+// called before any state mutation (D-31).
 //
 // Each rejection class returns an actionable error naming the rule it
 // violated (D-33); the exact strings are pinned by name_test.go.
@@ -40,6 +43,9 @@ func ValidateName(name string) error {
 	}
 	if !nameRe.MatchString(name) {
 		return fmt.Errorf("invalid environment name %q: use only [a-z0-9._-], max %d chars", name, maxNameLen)
+	}
+	if name[0] == '.' {
+		return fmt.Errorf("invalid environment name %q: must not start with \".\" (reserved for dcontext working directories)", name)
 	}
 	if len(name) >= len(reservedPrefix) && name[:len(reservedPrefix)] == reservedPrefix {
 		return fmt.Errorf("invalid environment name %q: must not start with %q (reserved for dcontext-managed names)", name, reservedPrefix)

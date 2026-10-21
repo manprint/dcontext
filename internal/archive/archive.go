@@ -211,12 +211,15 @@ func Pack(sourceDir, rootName string, expected SourceIdentity, out io.Writer) er
 		if err != nil {
 			return err
 		}
-		if !info.Mode().IsRegular() && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+		if !info.Mode().IsRegular() && !info.IsDir() && info.Mode()&os.ModeSymlink == 0 && !isWhiteout(info) {
 			// Special files (device nodes, sockets, FIFOs) inside the dind
 			// storage are runtime artifacts — docker's volumes backing block
-			// device and containerd overlayfs work entries — not portable
-			// environment content. The dind daemon recreates them on the
-			// next start, so skip them instead of failing the whole export.
+			// device and the like — not portable environment content. The
+			// dind daemon recreates them on the next start, so skip them
+			// instead of failing the whole export. Overlay whiteouts (0:0
+			// character devices) are the exception: they are layer content
+			// recording a deletion, and dropping them resurrects deleted
+			// files in every image and container layer after import.
 			return nil
 		}
 		rel, err := filepath.Rel(sourceDir, current)
@@ -277,6 +280,21 @@ func Pack(sourceDir, rootName string, expected SourceIdentity, out io.Writer) er
 
 type fileIdentity struct{ device, inode uint64 }
 
+// isWhiteout reports whether info is an overlayfs whiteout: a character
+// device with device number 0:0. Both docker's overlay2 driver and the
+// containerd overlayfs snapshotter record a deleted lower-layer path this way.
+func isWhiteout(info os.FileInfo) bool {
+	if info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Rdev == 0
+}
+
+func isWhiteoutHeader(h *tar.Header) bool {
+	return h.Typeflag == tar.TypeChar && h.Devmajor == 0 && h.Devminor == 0
+}
+
 func headerFor(name, archiveName string, info os.FileInfo, hardlink *string) (*tar.Header, error) {
 	xattrs, err := readXattrs(name)
 	if err != nil {
@@ -324,6 +342,11 @@ func headerFor(name, archiveName string, info os.FileInfo, hardlink *string) (*t
 			return nil, err
 		}
 		h.Linkname = link
+	} else if isWhiteout(info) {
+		// Only 0:0 whiteouts reach here (Pack skips every other device), so
+		// Devmajor/Devminor stay zero.
+		h.Typeflag = tar.TypeChar
+		h.Size = 0
 	} else if hardlink != nil {
 		h.Typeflag = tar.TypeLink
 		h.Linkname = *hardlink
@@ -456,7 +479,9 @@ func validateHeader(h *tar.Header, root string, seen map[string]entryInfo) error
 		if h.Typeflag != tar.TypeDir {
 			return ErrArchiveType
 		}
-	} else if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeDir && h.Typeflag != tar.TypeSymlink && h.Typeflag != tar.TypeLink {
+	} else if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeDir && h.Typeflag != tar.TypeSymlink && h.Typeflag != tar.TypeLink && !isWhiteoutHeader(h) {
+		// Device nodes other than the 0:0 overlay whiteout stay forbidden:
+		// an archive must never be able to plant a usable device node.
 		return ErrArchiveType
 	}
 	if h.Typeflag == tar.TypeSymlink {
@@ -758,6 +783,14 @@ func extractPass(in io.Reader, stageDir string, inspection Inspection) error {
 		case tar.TypeSymlink:
 			if err := root.Symlink(h.Linkname, rel); err != nil {
 				return err
+			}
+			if err := applyMetadata(filepath.Join(stageDir, rel), h); err != nil {
+				return err
+			}
+		case tar.TypeChar:
+			// validateHeader admits only 0:0 whiteouts.
+			if err := mknodWhiteout(root, rel); err != nil {
+				return fmt.Errorf("extract %q: %w", h.Name, err)
 			}
 			if err := applyMetadata(filepath.Join(stageDir, rel), h); err != nil {
 				return err

@@ -2,6 +2,8 @@ package registry
 
 import (
 	"errors"
+	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -453,4 +455,83 @@ func TestPortReservationSubprocessHelper(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func TestTryLockEnvironmentIsExclusiveAndReleases(t *testing.T) {
+	stateRoot := t.TempDir()
+	held, err := AcquireMutationLocks(stateRoot, "rival")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := TryLockEnvironment(stateRoot, "rival"); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("expected busy error while held, got %v", err)
+	}
+	if err := held.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := TryLockEnvironment(stateRoot, "rival")
+	if err != nil {
+		t.Fatalf("lock after release: %v", err)
+	}
+	if err := lock.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := TryLockEnvironment(stateRoot, "../x"); err == nil {
+		t.Fatal("path traversal must be rejected")
+	}
+}
+
+func TestClaimPortHonorsClaimsLocksAndListeners(t *testing.T) {
+	stateRoot := t.TempDir()
+	envRoot := filepath.Join(stateRoot, "environments")
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy := ln.Addr().(*net.TCPAddr).Port
+	defer ln.Close()
+	free := busy + 1
+	for free == busy || !portFree(free) {
+		free++
+	}
+	for _, env := range []Env{{Name: "own", Port: free}, {Name: "other", Port: free + 1}} {
+		if err := os.MkdirAll(filepath.Join(envRoot, env.Name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteEnv(filepath.Join(envRoot, env.Name, "env.json"), env); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, ok, err := ClaimPort(stateRoot, free+1, "own", true); err != nil || ok {
+		t.Fatalf("port recorded by another env must not be claimed: ok=%v err=%v", ok, err)
+	}
+	release, ok, err := ClaimPort(stateRoot, free, "own", true)
+	if err != nil || !ok {
+		t.Fatalf("own free port must be claimable: ok=%v err=%v", ok, err)
+	}
+	if _, ok, _ := ClaimPort(stateRoot, free, "own", true); ok {
+		t.Fatal("a held port lock must not be claimed twice")
+	}
+	release()
+	if _, ok, _ := ClaimPort(stateRoot, busy, "x", true); ok {
+		t.Fatal("a listening port must fail the probe")
+	}
+	release, ok, err = ClaimPort(stateRoot, busy, "x", false)
+	if err != nil || !ok {
+		t.Fatalf("probe-free claim of a listening port: ok=%v err=%v", ok, err)
+	}
+	release()
+	if _, ok, _ := ClaimPort(stateRoot, 0, "x", true); ok {
+		t.Fatal("port 0 must never be claimed")
+	}
+}
+
+func portFree(port int) bool {
+	ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
 }

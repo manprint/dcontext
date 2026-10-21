@@ -2,6 +2,7 @@ package dockerops
 
 import (
 	"context"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -90,8 +91,11 @@ func RunContainer(ctx context.Context, c *client.Client, cfg client.ContainerCre
 	}
 	if _, err := c.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		// Ownership-safe: this call created the container, so removal is
-		// never a foreign-resource deletion.
-		if _, rmErr := c.ContainerRemove(ctx, created.ID, client.ContainerRemoveOptions{Force: true}); rmErr != nil {
+		// never a foreign-resource deletion. It must survive an interrupt that
+		// cancelled the start itself.
+		rmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		if _, rmErr := c.ContainerRemove(rmCtx, created.ID, client.ContainerRemoveOptions{Force: true}); rmErr != nil {
 			return "", fmt.Errorf("start container: %v (cleanup of created container: %v)", err, rmErr)
 		}
 		return "", fmt.Errorf("start container: %w", err)
@@ -107,6 +111,19 @@ func RunContainer(ctx context.Context, c *client.Client, cfg client.ContainerCre
 func RemoveContainer(ctx context.Context, c *client.Client, id string) error {
 	_, err := c.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
 	return err
+}
+
+// completePEM reports whether path holds a fully written PEM block. The
+// entrypoint creates each file before writing it, and the bootstrap is
+// force-removed right after this wait, so existence alone could capture a
+// truncated cert.
+func completePEM(path string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	block, _ := pem.Decode(data)
+	return block != nil
 }
 
 // WaitForCertFiles polls until all three TLS client cert files
@@ -126,7 +143,7 @@ func WaitForCertFiles(ctx context.Context, certDir string) error {
 	for {
 		var missing []string
 		for _, f := range certFiles {
-			if _, err := os.Stat(filepath.Join(certDir, f)); err != nil {
+			if !completePEM(filepath.Join(certDir, f)) {
 				missing = append(missing, f)
 			}
 		}
@@ -134,7 +151,7 @@ func WaitForCertFiles(ctx context.Context, certDir string) error {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("TLS cert files not generated within %s (missing: %s)", timeout, strings.Join(missing, ", "))
+			return fmt.Errorf("TLS cert files not generated within %s (missing or incomplete: %s)", timeout, strings.Join(missing, ", "))
 		}
 		select {
 		case <-ctx.Done():

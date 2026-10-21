@@ -37,6 +37,10 @@ func (f *lifecycleHostFake) ContainerState(_ context.Context, name string) (dock
 			return st, f.stateErr
 		}
 	}
+	// Bootstrap containers are absent unless a test names one in perName.
+	if strings.HasSuffix(name, dockerops.ContainerBootstrapSuffix) {
+		return dockerops.ContainerState{}, f.stateErr
+	}
 	return f.state, f.stateErr
 }
 
@@ -238,21 +242,35 @@ func TestActivate_FailAt(t *testing.T) {
 			if len(h.startCalls) != 1 || w.calls != 1 || len(c.useCalls) != 0 {
 				t.Fatalf("unexpected calls after wait failure: starts=%v waits=%d uses=%v", h.startCalls, w.calls, c.useCalls)
 			}
+			if got := strings.Join(h.stopCalls, ","); got != "dcontext-demo" || h.state.Running {
+				t.Fatalf("container started by a failed activate must be stopped again, stops=%q running=%v", got, h.state.Running)
+			}
 		}},
 		{name: "context-use", setup: func(_ *lifecycleHostFake, c *lifecycleContextFake, _ *lifecycleWaiterFake, _ *lifecycleStateFake) {
 			c.useErr["dcontext-demo"] = errors.New("use failed")
 		}, check: func(t *testing.T, h *lifecycleHostFake, c *lifecycleContextFake, w *lifecycleWaiterFake) {
 			t.Helper()
-			if len(h.startCalls) != 1 || w.calls != 1 || len(c.useCalls) != 1 {
+			// The attempted switch is undone: a failed `context use` may
+			// still have switched.
+			if len(h.startCalls) != 1 || w.calls != 1 || strings.Join(c.useCalls, ",") != "dcontext-demo,default" {
 				t.Fatalf("unexpected calls after use failure: starts=%v waits=%d uses=%v", h.startCalls, w.calls, c.useCalls)
+			}
+			if got := strings.Join(h.stopCalls, ","); got != "dcontext-demo" || h.state.Running {
+				t.Fatalf("container started by a failed activate must be stopped again, stops=%q running=%v", got, h.state.Running)
 			}
 		}},
 		{name: "write-env", setup: func(_ *lifecycleHostFake, _ *lifecycleContextFake, _ *lifecycleWaiterFake, s *lifecycleStateFake) {
 			s.writeErr = errors.New("write failed")
 		}, check: func(t *testing.T, h *lifecycleHostFake, c *lifecycleContextFake, w *lifecycleWaiterFake) {
 			t.Helper()
-			if len(h.startCalls) != 1 || w.calls != 1 || len(c.useCalls) != 1 {
-				t.Fatalf("unexpected calls after write failure: starts=%v waits=%d uses=%v", h.startCalls, w.calls, c.useCalls)
+			// Regression: a failed env.json commit used to leave the
+			// container running and the context switched beside a
+			// "stopped" record.
+			if len(h.startCalls) != 1 || w.calls != 1 || strings.Join(c.useCalls, ",") != "dcontext-demo,default" || c.current != "" {
+				t.Fatalf("unexpected calls after write failure: starts=%v waits=%d uses=%v current=%q", h.startCalls, w.calls, c.useCalls, c.current)
+			}
+			if got := strings.Join(h.stopCalls, ","); got != "dcontext-demo" || h.state.Running {
+				t.Fatalf("container started by a failed activate must be stopped again, stops=%q running=%v", got, h.state.Running)
 			}
 		}},
 	}
@@ -458,11 +476,96 @@ func TestActivateStopConflictFailurePreservesTargetState(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "stop conflicting environment") {
 		t.Fatalf("expected rival-stop error, got %v", err)
 	}
-	if len(host.startCalls) != 0 || waiter.calls != 0 || len(ctxOps.useCalls) != 0 {
-		t.Fatalf("rival-stop failure mutated target: starts=%v waits=%d uses=%v", host.startCalls, waiter.calls, ctxOps.useCalls)
+	// The rival is put back (a failed stop may still have stopped it); the
+	// target is never touched.
+	if got := strings.Join(host.startCalls, ","); got != "dcontext-rival" || len(ctxOps.useCalls) != 0 {
+		t.Fatalf("rival-stop failure mutated target: starts=%v uses=%v", host.startCalls, ctxOps.useCalls)
 	}
-	if state.env.Status != "stopped" || len(state.writes) != 0 {
-		t.Fatalf("env state changed on failed activate: %+v writes=%d", state.env, len(state.writes))
+	if waiter.calls != 1 {
+		t.Fatalf("restarted rival must be waited for, waits=%d", waiter.calls)
+	}
+	for _, w := range state.writes {
+		if w.Name != "rival" || w.Status != "running" {
+			t.Fatalf("failed activate wrote %+v; only the rival's original record may be restored", w)
+		}
+	}
+}
+
+// Regression: a failure after a rival was stopped used to leave it stopped —
+// the user's working environment gone and its context taken away. Rollback
+// restarts it under its lock, restores its env.json and the context.
+func TestActivateFailureRestartsStoppedRivalAndRestoresContext(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	demo := registry.Env{Name: "demo", Status: "stopped", Port: 23999}
+	other := registry.Env{Name: "other", Status: "running", Port: 24000, PreviousContext: "desktop-linux"}
+	writeEnvFile(t, root, "demo", demo)
+	writeEnvFile(t, root, "other", other)
+
+	opts, host, ctxOps, state, waiter, _ := activateOptions(demo)
+	host.perName = map[string]dockerops.ContainerState{
+		"dcontext-demo":  {Exists: true, Running: false},
+		"dcontext-other": {Exists: true, Running: true},
+	}
+	ctxOps.current = "dcontext-other"
+	var locks []string
+	opts.LockEnv = func(name string) (func(), error) {
+		locks = append(locks, name)
+		return func() {}, nil
+	}
+	waiter.err = errors.New("wait failed")
+
+	err := Activate(context.Background(), root, "demo", opts)
+	if err == nil || !strings.Contains(err.Error(), "wait for environment 'demo'") {
+		t.Fatalf("expected wait failure, got %v", err)
+	}
+	// The rival restart's own wait fails too here (shared fake): it must be
+	// reported, never swallowed.
+	if !strings.Contains(err.Error(), "restart conflicting environment 'other'") {
+		t.Fatalf("rival restart failure not reported: %v", err)
+	}
+	if got := strings.Join(host.stopCalls, ","); got != "dcontext-other,dcontext-demo" {
+		t.Fatalf("stop calls = %q", got)
+	}
+	if got := strings.Join(host.startCalls, ","); got != "dcontext-demo,dcontext-other" {
+		t.Fatalf("start calls = %q", got)
+	}
+	if !host.perName["dcontext-other"].Running || host.perName["dcontext-demo"].Running {
+		t.Fatalf("host not restored: %+v", host.perName)
+	}
+	if strings.Join(locks, ",") != "other,other" {
+		t.Fatalf("rival stop and restart must both hold its lock: %v", locks)
+	}
+	if len(ctxOps.useCalls) != 0 || ctxOps.current != "dcontext-other" {
+		t.Fatalf("context never switched, so it must stay: uses=%v current=%q", ctxOps.useCalls, ctxOps.current)
+	}
+	// Even with the rival's daemon slow to answer, its record matches the
+	// running container again.
+	if last := state.writes[len(state.writes)-1]; last.Name != "other" || last.Status != "running" {
+		t.Fatalf("restarted rival left beside a stale record: %+v", state.writes)
+	}
+
+	// Clean wait on the rival: full restore, env.json back to running.
+	host.stopCalls, host.startCalls, state.writes = nil, nil, nil
+	host.perName["dcontext-other"] = dockerops.ContainerState{Exists: true, Running: true}
+	// The shared state fake serves one record for every path: hand the
+	// target's back before the second activation.
+	state.env = demo
+	waiter.err = nil
+	ctxOps.useErr["dcontext-demo"] = errors.New("use failed")
+	err = Activate(context.Background(), root, "demo", opts)
+	if err == nil || strings.Contains(err.Error(), "restart conflicting") || strings.Contains(err.Error(), "restore context") {
+		t.Fatalf("expected a clean rollback of the use failure, got %v", err)
+	}
+	if got := strings.Join(ctxOps.useCalls, ","); got != "dcontext-demo,dcontext-other" || ctxOps.current != "dcontext-other" {
+		t.Fatalf("context not restored: uses=%q current=%q", got, ctxOps.current)
+	}
+	if !host.perName["dcontext-other"].Running || host.perName["dcontext-demo"].Running {
+		t.Fatalf("host not restored: %+v", host.perName)
+	}
+	last := state.writes[len(state.writes)-1]
+	if last.Name != "other" || last.Status != "running" || last.PreviousContext != "desktop-linux" {
+		t.Fatalf("rival env.json not restored to its original record: %+v", state.writes)
 	}
 }
 
@@ -502,5 +605,115 @@ func TestActivatePortlessEnvStillSwitchesAwayFromCurrent(t *testing.T) {
 	}
 	if got := strings.Join(ctxOps.useCalls, ","); got != "dcontext-legacy" {
 		t.Fatalf("use calls = %q, want dcontext-legacy", got)
+	}
+}
+
+// A container that was already running is not this run's to stop.
+func TestActivateUseFailureKeepsPreRunningContainer(t *testing.T) {
+	clearLifecycleEnv(t)
+	opts, host, ctxOps, _, _, _ := activateOptions(registry.Env{Status: "running", Port: 23999})
+	host.state.Running = true
+	ctxOps.useErr["dcontext-demo"] = errors.New("use failed")
+
+	if err := Activate(context.Background(), t.TempDir(), "demo", opts); err == nil {
+		t.Fatal("expected Activate error")
+	}
+	if len(host.stopCalls) != 0 {
+		t.Fatalf("pre-running container must not be stopped, stops=%v", host.stopCalls)
+	}
+}
+
+func TestRestoreTargetNeverPointsAtStoppedEnvironment(t *testing.T) {
+	root := t.TempDir()
+	writeEnvFile(t, root, "rival", registry.Env{Name: "rival", PreviousContext: "desktop-linux"})
+	writeEnvFile(t, root, "chained", registry.Env{Name: "chained", PreviousContext: "dcontext-rival"})
+	opts := RunOptions{State: stateAdapter{}}
+	for current, want := range map[string]string{
+		"":                 "default",
+		"desktop-linux":    "desktop-linux",
+		"dcontext-rival":   "desktop-linux",
+		"dcontext-chained": "default",
+		"dcontext-missing": "default",
+		"dcontext-..":      "default",
+	} {
+		if got := restoreTarget(root, current, opts); got != want {
+			t.Errorf("restoreTarget(%q) = %q, want %q", current, got, want)
+		}
+	}
+}
+
+// A rival busy with its own command must not be stopped underneath it.
+func TestActivateBusyRivalAbortsBeforeMutation(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	demo := registry.Env{Name: "demo", Status: "stopped", Port: 23999}
+	other := registry.Env{Name: "other", Status: "running", Port: 24000}
+	writeEnvFile(t, root, "demo", demo)
+	writeEnvFile(t, root, "other", other)
+
+	opts, host, ctxOps, state, _, _ := activateOptions(demo)
+	host.perName = map[string]dockerops.ContainerState{
+		"dcontext-demo":  {Exists: true, Running: false},
+		"dcontext-other": {Exists: true, Running: true},
+	}
+	ctxOps.current = "dcontext-other"
+	var locked, unlocked []string
+	opts.LockEnv = func(name string) (func(), error) {
+		locked = append(locked, name)
+		return nil, errors.New("environment 'other' is busy")
+	}
+
+	err := Activate(context.Background(), root, "demo", opts)
+	if err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Fatalf("expected busy rival error, got %v", err)
+	}
+	if strings.Join(locked, ",") != "other" || len(unlocked) != 0 {
+		t.Fatalf("lock calls = %v", locked)
+	}
+	if len(host.stopCalls) != 0 || len(host.startCalls) != 0 || len(ctxOps.useCalls) != 0 || len(state.writes) != 0 {
+		t.Fatalf("busy rival must abort before mutation: stops=%v starts=%v uses=%v writes=%d", host.stopCalls, host.startCalls, ctxOps.useCalls, len(state.writes))
+	}
+
+	opts.LockEnv = func(name string) (func(), error) {
+		return func() { unlocked = append(unlocked, name) }, nil
+	}
+	if err := Activate(context.Background(), root, "demo", opts); err != nil {
+		t.Fatalf("Activate failed: %v", err)
+	}
+	if strings.Join(unlocked, ",") != "other" || strings.Join(host.stopCalls, ",") != "dcontext-other" {
+		t.Fatalf("rival must be stopped under its lock: unlocked=%v stops=%v", unlocked, host.stopCalls)
+	}
+}
+
+// A port-less legacy rival has no daemon port to wait on: restarting it on
+// rollback must not report a spurious readiness failure.
+func TestActivateRollbackRestartsPortlessRivalWithoutWaiting(t *testing.T) {
+	clearLifecycleEnv(t)
+	root := t.TempDir()
+	demo := registry.Env{Name: "demo", Status: "stopped", Port: 23999}
+	legacy := registry.Env{Name: "legacy", Status: "running"} // no Port field
+	writeEnvFile(t, root, "demo", demo)
+	writeEnvFile(t, root, "legacy", legacy)
+
+	opts, host, ctxOps, state, waiter, _ := activateOptions(demo)
+	host.perName = map[string]dockerops.ContainerState{
+		"dcontext-demo":   {Exists: true, Running: false},
+		"dcontext-legacy": {Exists: true, Running: true},
+	}
+	ctxOps.current = "dcontext-legacy"
+	waiter.err = errors.New("wait failed")
+
+	err := Activate(context.Background(), root, "demo", opts)
+	if err == nil || strings.Contains(err.Error(), "restart conflicting") {
+		t.Fatalf("want only the target's wait failure, got %v", err)
+	}
+	if waiter.calls != 1 {
+		t.Fatalf("WaitReady calls = %d, want 1 (target only)", waiter.calls)
+	}
+	if !host.perName["dcontext-legacy"].Running {
+		t.Fatal("port-less rival not restarted")
+	}
+	if last := state.writes[len(state.writes)-1]; last.Name != "legacy" || last.Status != "running" {
+		t.Fatalf("port-less rival record not restored: %+v", state.writes)
 	}
 }

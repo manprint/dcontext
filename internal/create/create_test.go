@@ -274,14 +274,14 @@ func TestRunCustomImageSuccess(t *testing.T) {
 	if env.Version != "29.7.2" {
 		t.Fatalf("custom path must record ACTUAL env version (D-48), got %q", env.Version)
 	}
-	if want := "ghcr.io/manprint/dind-official-full:1.0.3"; env.Image != want {
+	if want := "ghcr.io/manprint/dind-official-full:1.2.2"; env.Image != want {
 		t.Fatalf("Image must record the full curated ref (D-53), got %q want %q", env.Image, want)
 	}
 	if env.Digest == "" || !strings.HasPrefix(env.Digest, "sha256:") {
 		t.Fatalf("digest must be captured post-pull from RepoDigests (CIM-05), got %q", env.Digest)
 	}
 	// The custom pull goes through PullImageState with the FULL ref, never docker:*-dind.
-	if got := strings.Join(h.pulled, ","); got != "ghcr.io/manprint/dind-official-full:1.0.3" {
+	if got := strings.Join(h.pulled, ","); got != "ghcr.io/manprint/dind-official-full:1.2.2" {
 		t.Fatalf("custom path must pull the curated ref as-is (CIM-04), got %v", h.pulled)
 	}
 	if h.pullStateSeen != true {
@@ -580,6 +580,26 @@ func TestRunPrecheckContainerExists(t *testing.T) {
 	}
 	if len(c.created) != 0 {
 		t.Fatalf("no context create expected, got %v", c.created)
+	}
+}
+
+// A bootstrap container left by an interrupted custom-image create would make
+// the later bootstrap RunContainer fail after the env dir and pull happened.
+func TestRunPrecheckBootstrapContainerExists(t *testing.T) {
+	root := t.TempDir()
+	opts, h, c, _ := testOpts(t)
+	h.exists["dcontext-testenv"+dockerops.ContainerBootstrapSuffix] = true
+
+	err := Run(context.Background(), root, "testenv", opts)
+	if err == nil || !strings.Contains(err.Error(), "already exists") ||
+		!strings.Contains(err.Error(), "dcontext-testenv"+dockerops.ContainerBootstrapSuffix) {
+		t.Fatalf("expected bootstrap already-exists error, got %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "testenv")); !os.IsNotExist(statErr) {
+		t.Fatal("env dir must NOT be created before pre-checks pass")
+	}
+	if len(h.created) != 0 || len(h.pulled) != 0 || len(c.created) != 0 {
+		t.Fatalf("no mutation expected, got containers=%v pulls=%v contexts=%v", h.created, h.pulled, c.created)
 	}
 }
 

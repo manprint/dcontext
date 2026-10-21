@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +31,17 @@ func TestHelperContainerConfigUsesReadOnlyScopedBinds(t *testing.T) {
 	for _, bind := range extract.HostConfig.Binds {
 		if bytes.Contains([]byte(bind), []byte("lock")) {
 			t.Fatalf("environment lock path mounted: %q", bind)
+		}
+	}
+	// trusted.* xattrs (overlay opaque markers) are invisible without
+	// CAP_SYS_ADMIN; anything broader than that one capability is not needed.
+	for _, cfg := range []client.ContainerCreateOptions{pack, extract} {
+		hc := cfg.HostConfig
+		if len(hc.CapAdd) != 1 || hc.CapAdd[0] != "SYS_ADMIN" {
+			t.Fatalf("CapAdd = %#v, want exactly SYS_ADMIN", hc.CapAdd)
+		}
+		if hc.Privileged || !hc.ReadonlyRootfs || hc.NetworkMode != "none" {
+			t.Fatalf("helper must be unprivileged, read-only and offline: privileged=%v readonly=%v network=%q", hc.Privileged, hc.ReadonlyRootfs, hc.NetworkMode)
 		}
 	}
 }
@@ -175,10 +185,6 @@ func writeFrame(w io.Writer, typ stdcopy.StdType, data []byte) {
 	binary.BigEndian.PutUint32(header[4:], uint32(len(data)))
 	_, _ = w.Write(header)
 	_, _ = w.Write(data)
-}
-
-func itoa(value int) string {
-	return strconv.Itoa(value)
 }
 
 // signalWriter records everything written and announces the first write.

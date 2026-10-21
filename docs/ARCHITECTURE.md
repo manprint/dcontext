@@ -41,6 +41,7 @@ directory name is the canonical environment identity (`internal/registry/env.go`
 ├── .lock                 # global registry reservation (flock, transient)
 ├── locks/<name>.lock     # per-environment mutation locks (flock)
 ├── ports/<port>.lock     # per-port reservations held through daemon bind
+├── tmp/                  # import spools (flock-held while in use)
 └── environments/
     └── <name>/
         ├── env.json      # schema version "1", mode 0600, atomic writes
@@ -68,7 +69,10 @@ short acquisition phase only, then retains the sorted per-environment
 takes the global lock *shared* so independent creates can overlap, retrying
 briefly so an exclusive mutation can finish its own acquisition phase. Both
 are non-blocking on the per-environment lock: a busy environment fails fast
-with `environment '<name>' is busy` rather than queueing.
+with `environment '<name>' is busy` rather than queueing. When `activate`
+stops a rival environment it also takes that rival's lock
+(`registry.TryLockEnvironment`, per-environment only), so a busy rival aborts
+the activation instead of being stopped underneath its own command.
 
 The lock name is always **the environment the command mutates**. For every
 command but `import` that is the positional argument. For `import` it is
@@ -179,7 +183,7 @@ creating (ownership-aware, reverse creation order):
 default path. With `--custom-image`, the pipeline diverges at three points:
 - **Step 3** resolves the name through the curated map (`internal/create/custom.go`,
   a compile-time constant) instead of walking the host-version tag chain — the
-  full pinned ref (`ghcr.io/manprint/<name>:1.0.3`) is used as-is and host-version
+  full pinned ref (`ghcr.io/manprint/<name>:1.2.2`) is used as-is and host-version
   pairing is skipped. The name is validated **before** any mutation, and the
   error lists the valid names when it is unknown.
 - **Step 6** captures the digest post-pull from the pulled image's `RepoDigests`
@@ -206,19 +210,33 @@ context-switch class still applies to it. Rival env.json is committed as
 `stopped` so state matches the container. The env
 container is started, TLS readiness is waited for, the docker context is
 switched to `dcontext-<name>` (verified by reading `currentContext` back),
-and `env.json` is committed to `running`. `previousContext` is captured only
-on first activation (empty means Docker's default context).
+and `env.json` is committed to `running`. Every mutation is journaled
+(`activateJournal`) before it is attempted, and a failure at any later step —
+a rival stop, the start, readiness, the context switch or the env.json
+commit — undoes it in reverse under a cleanup context: the container this run
+started is stopped, each stopped rival is restarted under its lock, waited
+for, and gets its pre-stop env.json back, and the original current context is
+restored (a restarted rival's record is rewritten before its readiness wait,
+and a port-less legacy rival is not waited on). Steps that cannot be undone
+are joined into the returned error. A
+failed activate therefore never leaves a running container beside a `stopped`
+env.json, nor the user's previous environment stopped. `previousContext` is captured only on first activation
+(empty means Docker's default context); when the current context is another
+environment's `dcontext-*` context — about to be stopped as a rival — that
+environment's own restore target is inherited instead (else `default`).
 
 ### Deactivate (`internal/lifecycle/deactivate.go`)
 
 Restores the context captured at activation (a manually changed current
 context is warned about but never alters the restore target; missing
-previous context falls back to `default`), stops the container (10 s grace),
-commits `stopped`.
+previous context falls back to `default`; a `dcontext-*` restore target whose
+daemon is not running also falls back to `default`), stops the container (10 s
+grace), commits `stopped`.
 
 ### Remove (`internal/lifecycle/remove.go`)
 
-Safety order: stop container → remove the host container → switch away from
+Safety order: stop container → remove the host container (and a leftover
+`dcontext-<name>-bootstrap` container from an interrupted create) → switch away from
 `dcontext-<name>` context (only when it is currently selected) → remove
 context → remove dind data through a root helper container (dind writes
 root-owned files into the bind mount, so deletion from the plugin process is
@@ -271,18 +289,34 @@ streaming zstd (`internal/archive/archive.go`): symlinks are validated against
 root escape (absolute targets are rootfs-anchored — the tree is consumed as a
 container root), hardlinks are encoded as `TypeLink`, xattrs ride in
 `SCHILY.xattr.*` PAX records, special files (device nodes, sockets, FIFOs)
-inside the dind storage are skipped as runtime artifacts, and setuid/setgid/
+inside the dind storage are skipped as runtime artifacts — except overlay
+whiteouts (0:0 character devices that record a file deleted in a container
+layer), which are archived as `TypeChar` 0:0 and recreated with `mknodat` on
+import; any other device node is still rejected by `Inspect`. Overlay opaque
+directories rely on `trusted.overlay.*` xattrs, which the kernel hides from
+processes without `CAP_SYS_ADMIN` *without* an error, so the pack/extract
+helper runs with `CapAdd: SYS_ADMIN` (not privileged; read-only rootfs,
+network `none`) and the helper binary refuses to start without that
+capability (`archive.RequireTrustedXattrAccess`). Archives that contain
+whiteouts are rejected by binaries older than this change. Setuid/setgid/
 sticky modes are converted correctly for PAX. Output is written to a temp file
 in the output dir, fsynced, renamed to `<name>-<timestamp>.tar.zst`, and the
 directory is fsynced. A stdout variant streams the archive with SIGPIPE-aware
-handling (a closed downstream pipe is not an error).
+handling: a downstream that closes the pipe early (`| head`) still exits 0
+(EXP-03), but the export then warns that the archive on stdout is incomplete
+instead of reporting success.
 
 ### Import (`internal/lifecycle/import.go`)
 
 The original command-line pathname is never used for extraction:
 `SpoolImport` validates a regular seekable input, copies it to a private
-temporary spool (`.dcontext-import-*.spool`), and records its SHA-256 +
-file identity. `archive.Inspect` performs a complete, non-mutating validation
+spool (`~/.dcontext/tmp/.dcontext-import-*.spool`, mode 0700 directory), and
+records its SHA-256 + file identity. The spool is not in `$TMPDIR`: the
+extraction helper bind-mounts it, so it must sit where the daemon already sees
+dcontext's files, and a tmpfs `/tmp` would hold the whole archive in RAM.
+Each spool is held under an exclusive flock while open; creating one sweeps
+spools older than a minute whose lock is free — the orphans of a hard-killed
+import. `archive.Inspect` performs a complete, non-mutating validation
 pass (single root, entry bounds, path/type checks, symlink-escape checks,
 PAX metadata checks incl. ACL validation, env.json decode + identity match)
 and computes exact space requirements; a statfs-backed space check runs
@@ -293,13 +327,24 @@ existing artifact is a hard error. Extraction happens inside the same pinned
 helper image (`--archive-helper extract`) into a sibling stage directory, then
 the stage is renamed into place. Image preflight (`preflightImage`) verifies the
 archived digest against the local image's repo digests, pulling the tagged
-image only when absent; the pulled ref comes from `imageReference`
+image only when absent. When the tag now names another build (moved upstream,
+or retagged by a newer local pull) the archived build is pulled by digest
+(`<repo>@<digest>`, with a warning) and the container runs that pinned
+reference; a tag this run pulled for nothing is released first, and a digest
+pull that still mismatches fails before extraction. The tag ref comes from `imageReference`
 (`internal/lifecycle/import.go`): a custom env's recorded `env.Image` is used
 **verbatim** (so a custom archive rebuilds from its exact pinned ghcr ref),
 and the legacy `docker:<version>-dind` fallback applies only to old archives
 with no `image` field. A pulled image is owned by the run and removed on
-rollback. After swap, the new context is created and the container started,
-with journaled rollback on every failure.
+rollback. The archived loopback port is kept only when this host can honor
+it (`registry.ClaimPort`: no other env.json records it, its port flock is
+free, and it binds — the bind probe is skipped only when `--force` replaces
+the running daemon that holds that same port); otherwise `ReservePort` picks a
+fresh one and a warning names the change. After swap, the new context is
+created and the container started, with journaled rollback on every failure.
+Stage (`.<name>-import-stage-*`) and backup (`.<name>.import-backup`)
+directories are dot-prefixed; environment names may not start with a dot, and
+the registry scan skips dot-directories.
 
 ## Host networking model and TLS
 
@@ -330,9 +375,19 @@ verification.
   `CGO_ENABLED=0 go build -trimpath ./cmd/dcontext`) and installed to
   `~/.docker/cli-plugins/docker-dcontext` (`make install`), which enables the
   `docker dcontext` subcommand.
+- The root `PersistentPreRunE` chains the framework's
+  `plugin.PersistentPreRunE` (cobra runs only the nearest hook, so without the
+  chain global flags such as `--config` and CLI-socket cancellation would be
+  skipped). It then installs interrupt handling: the first SIGINT/SIGTERM
+  cancels the command context so the running command rolls back what it
+  created (rollback and teardown use `context.WithoutCancel` plus a timeout);
+  the third forces exit — the contract the Docker CLI expects from plugins in a
+  terminal, where signals reach the plugin directly.
 - The docker context store is written **only** through re-exec of the
   invoking CLI (`DOCKER_CLI_PLUGIN_ORIGINAL_CLI_COMMAND`, fallback `docker`),
-  with args passed as a slice — never through a shell.
+  with args passed as a slice — never through a shell. Each child gets
+  `DOCKER_CONFIG` pinned to the plugin's config dir, and a failed child's
+  stderr is included in the returned error.
 - Mutating operations are guarded against ambient `DOCKER_HOST`,
   `DOCKER_CONTEXT`, `DOCKER_TLS_VERIFY`, `DOCKER_CERT_PATH` overrides
   (`contextops.CheckEnvVars`), which would make context mutation a no-op.

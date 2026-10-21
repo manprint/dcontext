@@ -18,7 +18,11 @@ const archiveTimestamp = "20060102T150405Z"
 
 var notifySIGPIPE = signal.Notify
 
-func packWithSIGPIPE(pack func() error, notify func(chan<- os.Signal, ...os.Signal), channelFactory func() chan os.Signal) error {
+// packWithSIGPIPE runs pack with SIGPIPE caught, so a reader that closes the
+// pipe early (`| head`) ends the export with exit 0 (EXP-03) instead of a
+// signal death. brokenPipe reports exactly that case: the stream on stdout is
+// then truncated, and the caller must not claim a complete export.
+func packWithSIGPIPE(pack func() error, notify func(chan<- os.Signal, ...os.Signal), channelFactory func() chan os.Signal) (brokenPipe bool, err error) {
 	ch := channelFactory()
 	defer close(ch)
 	for {
@@ -42,9 +46,9 @@ drainedBeforePack:
 			}
 		default:
 			if errors.Is(packErr, syscall.EPIPE) || (packErr == nil && sawSIGPIPE) {
-				return nil
+				return true, nil
 			}
-			return packErr
+			return false, packErr
 		}
 	}
 }
@@ -182,10 +186,17 @@ func ExportToStdout(ctx context.Context, root, name string, opts RunOptions) err
 	if opts.Packer == nil {
 		return errors.New("export archive packer is unavailable")
 	}
-	if err := packWithSIGPIPE(func() error {
+	brokenPipe, err := packWithSIGPIPE(func() error {
 		return opts.Packer.PackEnvironment(ctx, envDir, name, identity, opts.Stdout)
-	}, notifySIGPIPE, func() chan os.Signal { return make(chan os.Signal, 1) }); err != nil {
+	}, notifySIGPIPE, func() chan os.Signal { return make(chan os.Signal, 1) })
+	if err != nil {
 		return fmt.Errorf("pack environment '%s' to stdout: %w", name, err)
+	}
+	if brokenPipe {
+		// Exit 0 stays the EXP-03 contract; the reader chose to stop early.
+		// Claiming a finished export here would hide a truncated archive.
+		fmt.Fprintf(opts.Stderr, "warning: downstream closed the pipe — environment '%s' archive on stdout is incomplete\n", name)
+		return nil
 	}
 	fmt.Fprintf(opts.Stderr, "environment '%s' exported to stdout\n", name)
 	return nil

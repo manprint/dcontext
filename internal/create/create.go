@@ -132,6 +132,9 @@ func (o RunOptions) withDefaults() RunOptions {
 // env dir is never deleted (D-13/D-29 one-way) and env.json stays "creating".
 const stateHint = "left in state 'creating' (data preserved — inspect with 'docker dcontext list', clean up with 'docker dcontext remove')"
 
+// rollbackTimeout bounds the create teardown (container and context removal).
+const rollbackTimeout = 2 * time.Minute
+
 // Run executes the full create pipeline (RESEARCH architecture diagram,
 // L139-195) in the locked D-28 write-ahead order. It returns an error on any
 // failure; after the env.json(creating) write, every failure path rolls back
@@ -160,12 +163,17 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("check environment '%s': %w", name, err)
 	}
-	exists, err := opts.Host.ContainerExists(ctx, ctxName)
-	if err != nil {
-		return fmt.Errorf("check container '%s': %w", ctxName, err)
-	}
-	if exists {
-		return fmt.Errorf("container '%s' already exists", ctxName)
+	// The bootstrap name is checked too: an interrupted create can leave
+	// dcontext-<name>-bootstrap behind, and finding it only at step 7 would
+	// fail after the write-ahead record and the image pull.
+	for _, container := range []string{ctxName, ctxName + dockerops.ContainerBootstrapSuffix} {
+		exists, err := opts.Host.ContainerExists(ctx, container)
+		if err != nil {
+			return fmt.Errorf("check container '%s': %w", container, err)
+		}
+		if exists {
+			return fmt.Errorf("container '%s' already exists (clean up with 'docker dcontext remove --force %s')", container, name)
+		}
 	}
 	ok, err := opts.Ctx.Exists(ctx, ctxName)
 	if err != nil {
@@ -258,19 +266,24 @@ func Run(ctx context.Context, root, name string, opts RunOptions) error {
 	ctxCreated := false
 
 	rollback := func(cause error) error {
+		// Teardown must outlive an interrupted command (Ctrl-C cancels ctx):
+		// a cancelled context would fail every removal and orphan the
+		// privileged containers this run started.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+		defer cancel()
 		var teardown []string
 		if envID != "" {
-			if err := opts.Host.RemoveContainer(ctx, envID); err != nil {
+			if err := opts.Host.RemoveContainer(rctx, envID); err != nil {
 				teardown = append(teardown, fmt.Sprintf("remove env container: %v", err))
 			}
 		}
 		if bootID != "" {
-			if err := opts.Host.RemoveContainer(ctx, bootID); err != nil {
+			if err := opts.Host.RemoveContainer(rctx, bootID); err != nil {
 				teardown = append(teardown, fmt.Sprintf("remove bootstrap container: %v", err))
 			}
 		}
 		if ctxCreated {
-			if err := opts.Ctx.Remove(ctx, ctxName); err != nil {
+			if err := opts.Ctx.Remove(rctx, ctxName); err != nil {
 				teardown = append(teardown, fmt.Sprintf("remove context: %v", err))
 			}
 		}

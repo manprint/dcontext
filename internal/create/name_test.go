@@ -19,7 +19,7 @@ func TestValidateNameValid(t *testing.T) {
 		"12345",               // digits only
 		name63,                // exact 63-char boundary
 		"-leading-hyphen-ok",  // allowed chars; prefix ban is only for "dcontext-"
-		"..",                  // allowed chars, no length constraint beyond 63
+		"a..b",                // dots are fine past the first char
 	}
 	for _, name := range valid {
 		if err := ValidateName(name); err != nil {
@@ -44,6 +44,9 @@ func TestValidateNameInvalid(t *testing.T) {
 		{"dcontext-x", "dcontext-"},
 		{"dcontext-", "dcontext-"},
 		{"", "empty"},
+		{".", "must not start with"},
+		{"..", "must not start with"},
+		{".hidden", "must not start with"},
 	}
 	for _, tc := range cases {
 		err := ValidateName(tc.name)

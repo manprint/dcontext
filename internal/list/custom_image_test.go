@@ -61,7 +61,7 @@ type countingCtxOps struct {
 
 func (c *countingCtxOps) Current() (string, error) {
 	c.currentCalls++
-	return c.fakeCtxOps.current, nil
+	return c.current, nil
 }
 
 // TestComposeReadsCurrentContextOnce pins that the ACTIVE column costs one

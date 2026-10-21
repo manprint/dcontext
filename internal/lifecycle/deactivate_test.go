@@ -113,3 +113,23 @@ func TestDeactivateGuardRunsBeforeStateRead(t *testing.T) {
 		t.Fatalf("guard must run before state read, got %d reads", state.readCount)
 	}
 }
+
+func TestDeactivateSkipsRestoreToStoppedEnvironmentContext(t *testing.T) {
+	clearLifecycleEnv(t)
+	opts, host, ctxOps, state, _, stderr := activateOptions(registry.Env{Status: "running", PreviousContext: "dcontext-rival"})
+	host.perName = map[string]dockerops.ContainerState{
+		"dcontext-demo":  {Exists: true, Running: true},
+		"dcontext-rival": {Exists: true, Running: false},
+	}
+	ctxOps.current = "dcontext-demo"
+
+	if err := Deactivate(context.Background(), t.TempDir(), "demo", opts); err != nil {
+		t.Fatalf("Deactivate failed: %v", err)
+	}
+	if got := strings.Join(ctxOps.useCalls, ","); got != "default" {
+		t.Fatalf("must restore default instead of a stopped env context, uses=%q", got)
+	}
+	if state.env.Status != "stopped" || !strings.Contains(stderr.String(), "no running daemon") {
+		t.Fatalf("unexpected state/output: %+v %q", state.env, stderr.String())
+	}
+}

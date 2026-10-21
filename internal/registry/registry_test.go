@@ -215,3 +215,23 @@ func TestConcurrentWrites(t *testing.T) {
 		t.Fatalf("decoded env = %+v, want SchemaVersion %q", got, EnvSchemaVersion)
 	}
 }
+
+// Import stages and backups are dot-directories and never environments.
+func TestScanSkipsDotDirectories(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"demo", ".demo-import-stage-123", ".demo.import-backup"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := WriteEnv(filepath.Join(root, dir, "env.json"), Env{Name: "demo", Port: 2375}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := Scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name != "demo" {
+		t.Fatalf("Scan = %+v, want only demo", entries)
+	}
+}

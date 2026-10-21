@@ -12,10 +12,13 @@ import (
 )
 
 // PingInterval and pingTimeout are the locked D-25 polling parameters:
-// ping every 500ms until success or a 60s deadline.
+// ping every 500ms until success or a 60s deadline. pingAttemptTimeout bounds
+// one ping: the client has no timeout of its own, so a listener that accepts
+// but never answers would otherwise hold the loop past the deadline forever.
 const (
-	pingInterval = 500 * time.Millisecond
-	pingTimeout  = 60 * time.Second
+	pingInterval       = 500 * time.Millisecond
+	pingTimeout        = 60 * time.Second
+	pingAttemptTimeout = 5 * time.Second
 )
 
 // Pinger is the injectable seam for the wait-ready poll loop (RESEARCH
@@ -34,12 +37,12 @@ type pingerFactory func(port int, certDir string) (Pinger, error)
 // ping error — this is the ONLY place a TLS handshake/SAN/wrong-port failure
 // surfaces (D-24).
 func WaitReady(ctx context.Context, port int, certDir string) error {
-	return waitReady(ctx, port, certDir, pingInterval, pingTimeout, newTLSEnvClient)
+	return waitReady(ctx, port, certDir, pingInterval, pingTimeout, pingAttemptTimeout, newTLSEnvClient)
 }
 
 // waitReady is WaitReady with injectable polling parameters and pinger
 // factory for daemon-free unit tests.
-func waitReady(ctx context.Context, port int, certDir string, interval, timeout time.Duration, newPinger pingerFactory) error {
+func waitReady(ctx context.Context, port int, certDir string, interval, timeout, attemptTimeout time.Duration, newPinger pingerFactory) error {
 	// Cert-existence pre-check (D-23/D-25): never ping a daemon whose client
 	// certs are absent — the handshake would fail for the wrong reason.
 	for _, f := range []string{"ca.pem", "cert.pem", "key.pem"} {
@@ -62,11 +65,20 @@ func waitReady(ctx context.Context, port int, certDir string, interval, timeout 
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for {
-		_, lastErr = pinger.Ping(ctx, client.PingOptions{})
+		remaining := time.Until(deadline)
+		if remaining <= 0 && lastErr != nil {
+			return fmt.Errorf("env not ready after %s: %w", timeout, lastErr)
+		}
+		attempt, cancel := context.WithTimeout(ctx, max(min(attemptTimeout, remaining), time.Millisecond))
+		_, lastErr = pinger.Ping(attempt, client.PingOptions{})
+		cancel()
 		if lastErr == nil {
 			return nil
 		}
-		if time.Now().After(deadline) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !time.Now().Before(deadline) {
 			return fmt.Errorf("env not ready after %s: %w", timeout, lastErr)
 		}
 		select {

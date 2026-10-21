@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
@@ -28,21 +29,25 @@ func RemoveDataDir(ctx context.Context, c *client.Client, path string) error {
 	created, err := c.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Config: &container.Config{
 			Image: HelperImage,
-			Cmd:   []string{"sh", "-c", "rm -rf /mnt/* /mnt/.[!.]* /mnt/..?* 2>/dev/null || true"},
+			// The globs may match nothing, so rm's own status is noise; the
+			// emptiness check is what reports a partial removal.
+			Cmd: []string{"sh", "-c", `rm -rf /mnt/* /mnt/.[!.]* /mnt/..?* 2>/dev/null; [ -z "$(ls -A /mnt)" ]`},
 		},
 		HostConfig: &container.HostConfig{
-			Binds: []string{path + ":/mnt"},
+			Binds:       []string{path + ":/mnt"},
+			NetworkMode: container.NetworkMode("none"),
 		},
 	})
 	if err != nil {
 		return fmt.Errorf("create cleanup helper: %w", err)
 	}
 
-	remove := func() error {
-		_, err := c.ContainerRemove(context.Background(), created.ID, client.ContainerRemoveOptions{Force: true})
-		return err
-	}
-	defer func() { _ = remove() }()
+	defer func() {
+		// Survives an interrupt of ctx, but never hangs on a wedged daemon.
+		rmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		_, _ = c.ContainerRemove(rmCtx, created.ID, client.ContainerRemoveOptions{Force: true})
+	}()
 
 	if _, err := c.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("start cleanup helper: %w", err)
@@ -56,7 +61,7 @@ func RemoveDataDir(ctx context.Context, c *client.Client, path string) error {
 		}
 	case result := <-wait.Result:
 		if result.StatusCode != 0 {
-			return fmt.Errorf("cleanup helper exited with status %d", result.StatusCode)
+			return fmt.Errorf("cleanup helper could not empty %s (exit status %d)", path, result.StatusCode)
 		}
 	case <-ctx.Done():
 		return ctx.Err()

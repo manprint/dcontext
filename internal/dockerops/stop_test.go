@@ -25,7 +25,7 @@ func TestStopContainerMissingIsNoOp(t *testing.T) {
 	}))
 	defer server.Close()
 
-	c, err := client.New(client.WithHost(server.URL), client.WithAPIVersionNegotiation())
+	c, err := client.New(client.WithHost(server.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestStopContainerStopsExistingWithTimeout(t *testing.T) {
 	}))
 	defer server.Close()
 
-	c, err := client.New(client.WithHost(server.URL), client.WithAPIVersionNegotiation())
+	c, err := client.New(client.WithHost(server.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestStopContainerPropagatesStopError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	c, err := client.New(client.WithHost(server.URL), client.WithAPIVersionNegotiation())
+	c, err := client.New(client.WithHost(server.URL))
 	if err != nil {
 		t.Fatal(err)
 	}
