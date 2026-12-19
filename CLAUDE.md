@@ -1,6 +1,6 @@
 # dcontext
 
-Plugin Docker CLI (Go 1.27, `go.mod` toolchain go1.27.3). Entry: `cmd/dcontext`.
+Plugin Docker CLI (Go 1.27, `go.mod` toolchain go1.27.5). Entry: `cmd/dcontext`.
 
 ## Comandi
 - `make build` — binario `docker-dcontext` (CGO off, trimpath)

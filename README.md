@@ -10,7 +10,7 @@ dcontext gives you complete, isolated Docker environments on a single host. Each
 
 ## Installation
 
-Requires a Go toolchain (module targets Go 1.27.1, toolchain go1.27.3) and a running Docker daemon that supports CLI plugins.
+Requires a Go toolchain (module targets Go 1.27.1, toolchain go1.27.5) and a running Docker daemon that supports CLI plugins.
 
 ```bash
 # Build the plugin binary
